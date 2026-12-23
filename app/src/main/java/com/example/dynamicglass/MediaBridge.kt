@@ -19,7 +19,7 @@ object MediaBridge {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val generationCounter = AtomicLong(0L)
 
-    @Volatile private var currentGeneration: Long = 0L
+    @Volatile private var currentGeneration = 0L
     private var activeCallback: MediaController.Callback? = null
     private var callbackRegistered = false
     private var lastRawArtRef: WeakReference<Bitmap>? = null
@@ -30,33 +30,33 @@ object MediaBridge {
         private set
     @Volatile var albumArt: Bitmap? = null
         private set
-    @Volatile var title: String = "未在播放"
+    @Volatile var title = "未在播放"
         private set
-    @Volatile var artist: String = ""
+    @Volatile var artist = ""
         private set
-    @Volatile var isPlaying: Boolean = false
+    @Volatile var isPlaying = false
         private set
-    @Volatile var playbackStateCode: Int = PlaybackState.STATE_NONE
+    @Volatile var playbackStateCode = PlaybackState.STATE_NONE
         private set
-    @Volatile var durationMs: Long = 0L
+    @Volatile var durationMs = 0L
         private set
-    @Volatile var positionMs: Long = 0L
+    @Volatile var positionMs = 0L
         private set
-    @Volatile var lastPositionUpdateTime: Long = 0L
+    @Volatile var lastPositionUpdateTime = 0L
         private set
-    @Volatile var playbackSpeed: Float = 0f
+    @Volatile var playbackSpeed = 0f
         private set
-    @Volatile var hasActiveSession: Boolean = false
+    @Volatile var hasActiveSession = false
         private set
-    @Volatile var canPlay: Boolean = false
+    @Volatile var canPlay = false
         private set
-    @Volatile var canPause: Boolean = false
+    @Volatile var canPause = false
         private set
-    @Volatile var canSkipNext: Boolean = false
+    @Volatile var canSkipNext = false
         private set
-    @Volatile var canSkipPrev: Boolean = false
+    @Volatile var canSkipPrev = false
         private set
-    @Volatile var canSeek: Boolean = false
+    @Volatile var canSeek = false
         private set
 
     private class SessionCallback(
@@ -70,7 +70,6 @@ object MediaBridge {
                 notifyListenersNow()
             }
         }
-
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             runOnMain {
                 if (generation != currentGeneration || controller !== targetController) return@runOnMain
@@ -78,7 +77,6 @@ object MediaBridge {
                 notifyListenersNow()
             }
         }
-
         override fun onSessionDestroyed() {
             runOnMain {
                 if (generation != currentGeneration || controller !== targetController) return@runOnMain
@@ -94,16 +92,11 @@ object MediaBridge {
     fun addListener(listener: () -> Unit) {
         if (!listeners.contains(listener)) listeners.add(listener)
     }
-
-    fun removeListener(listener: () -> Unit) {
-        listeners.remove(listener)
-    }
+    fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
 
     private fun notifyListenersNow() {
         listeners.forEach { listener ->
-            try { listener() } catch (e: Exception) {
-                Log.w(TAG, "Media listener failed", e)
-            }
+            try { listener() } catch (_: Exception) { }
         }
     }
 
@@ -120,13 +113,11 @@ object MediaBridge {
             notifyListenersNow()
             return
         }
-
         unregisterCurrentCallback()
         if (newController == null) {
             clearInternal()
             return
         }
-
         val gen = generationCounter.incrementAndGet()
         currentGeneration = gen
         controller = newController
@@ -144,7 +135,7 @@ object MediaBridge {
             target.registerCallback(callback, mainHandler)
             true
         } catch (e: Exception) {
-            Log.w(TAG, "registerCallback failed; retrying on next attach", e)
+            Log.w(TAG, "registerCallback failed, will retry on next attach", e)
             activeCallback = null
             false
         }
@@ -160,23 +151,43 @@ object MediaBridge {
         val oldController = controller
         val oldCallback = activeCallback
         if (oldController != null && oldCallback != null) {
-            try { oldController.unregisterCallback(oldCallback) } catch (e: Exception) {
-                Log.w(TAG, "unregisterCallback failed", e)
-            }
+            try { oldController.unregisterCallback(oldCallback) }
+            catch (e: Exception) { Log.w(TAG, "unregisterCallback failed", e) }
         }
         activeCallback = null
         callbackRegistered = false
+    }
+
+    private fun updateFromMetadata(metadata: MediaMetadata?) {
+        if (metadata == null) {
+            title = "未在播放"
+            artist = ""
+            durationMs = 0L
+            albumArt = null
+            lastRawArtRef = null
+            lastArtMetaKey = ""
+            cachedScaledArt = null
+            return
+        }
+        val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        val rawArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        title = rawTitle.ifBlank { "未知曲目" }
+        artist = rawArtist
+        durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
+        val rawArt = try {
+            metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        } catch (_: Exception) { null }
+        albumArt = getOrScaleBitmap(rawArt, "$title|$artist|$durationMs")
     }
 
     private fun updatePlaybackState(state: PlaybackState?) {
         val code = state?.state ?: PlaybackState.STATE_NONE
         playbackStateCode = code
         positionMs = (state?.position ?: 0L).coerceAtLeast(0L)
-        lastPositionUpdateTime = (state?.lastPositionUpdateTime
-            ?: SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        lastPositionUpdateTime = (state?.lastPositionUpdateTime ?: SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         val rawSpeed = state?.playbackSpeed ?: 0f
         playbackSpeed = if (rawSpeed.isFinite() && rawSpeed >= 0f) rawSpeed else 0f
-
         val actions = state?.actions ?: 0L
         hasActiveSession = controller != null
         canSeek = (actions and PlaybackState.ACTION_SEEK_TO) != 0L
@@ -230,37 +241,8 @@ object MediaBridge {
     }
 
     private fun safeAdd(a: Long, b: Long): Long {
-        return try {
-            Math.addExact(a, b)
-        } catch (_: ArithmeticException) {
-            if (b > 0L) Long.MAX_VALUE else 0L
-        }
-    }
-
-    private fun updateFromMetadata(metadata: MediaMetadata?) {
-        if (metadata == null) {
-            title = if (hasActiveSession) "未知曲目" else "未在播放"
-            artist = ""
-            durationMs = 0L
-            albumArt = null
-            lastRawArtRef = null
-            lastArtMetaKey = ""
-            cachedScaledArt = null
-            return
-        }
-
-        title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?.takeIf { it.isNotBlank() } ?: "未知曲目"
-        artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
-        albumArt = try {
-            val raw = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            getOrScaleBitmap(raw, "$title|$artist|$durationMs")
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to read album art", e)
-            null
-        }
+        return try { Math.addExact(a, b) }
+        catch (_: ArithmeticException) { if (b > 0L) Long.MAX_VALUE else 0L }
     }
 
     private fun getOrScaleBitmap(bitmap: Bitmap?, metaKey: String): Bitmap? {
@@ -270,12 +252,10 @@ object MediaBridge {
             cachedScaledArt = null
             return null
         }
-
         val fullKey = "$metaKey|${bitmap.width}x${bitmap.height}|${bitmap.generationId}"
-        val existingScaled = cachedScaledArt
+        val existing = cachedScaledArt
         if (lastRawArtRef?.get() === bitmap && lastArtMetaKey == fullKey &&
-            existingScaled != null && !existingScaled.isRecycled) return existingScaled
-
+            existing != null && !existing.isRecycled) return existing
         val maxDim = maxOf(bitmap.width, bitmap.height)
         val result = if (maxDim <= MAX_ART_SIZE) bitmap else {
             val ratio = MAX_ART_SIZE.toFloat() / maxDim.toFloat()
@@ -289,9 +269,7 @@ object MediaBridge {
         return result
     }
 
-    fun clear() {
-        runOnMain { clearInternal() }
-    }
+    fun clear() { runOnMain { clearInternal() } }
 
     private fun clearInternal() {
         currentGeneration = generationCounter.incrementAndGet()
@@ -331,18 +309,16 @@ object MediaBridge {
     fun skipToNext() {
         runOnMain {
             if (!canSkipNext) return@runOnMain
-            try { controller?.transportControls?.skipToNext() } catch (e: Exception) {
-                Log.w(TAG, "skipToNext failed", e)
-            }
+            try { controller?.transportControls?.skipToNext() }
+            catch (e: Exception) { Log.w(TAG, "skipToNext failed", e) }
         }
     }
 
     fun skipToPrevious() {
         runOnMain {
             if (!canSkipPrev) return@runOnMain
-            try { controller?.transportControls?.skipToPrevious() } catch (e: Exception) {
-                Log.w(TAG, "skipToPrevious failed", e)
-            }
+            try { controller?.transportControls?.skipToPrevious() }
+            catch (e: Exception) { Log.w(TAG, "skipToPrevious failed", e) }
         }
     }
 
@@ -351,10 +327,9 @@ object MediaBridge {
             val c = controller ?: return@runOnMain
             if (!canSeek) return@runOnMain
             try {
-                val current = getCurrentPositionMs()
-                val rawTarget = safeAdd(current, deltaMs)
-                val target = if (durationMs > 0L) rawTarget.coerceIn(0L, durationMs)
-                    else rawTarget.coerceAtLeast(0L)
+                val targetRaw = safeAdd(getCurrentPositionMs(), deltaMs)
+                val target = if (durationMs > 0L) targetRaw.coerceIn(0L, durationMs)
+                    else targetRaw.coerceAtLeast(0L)
                 c.transportControls.seekTo(target)
             } catch (e: Exception) { Log.w(TAG, "seekBy failed", e) }
         }

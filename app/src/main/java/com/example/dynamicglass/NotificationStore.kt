@@ -1,0 +1,155 @@
+package com.example.dynamicglass
+
+import android.os.Handler
+import android.os.Looper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+
+data class NoticeItem(
+    val key: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val isCall: Boolean,
+    val timestamp: Long
+) {
+    fun formattedTime(): String {
+        return try {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+        } catch (_: Exception) {
+            ""
+        }
+    }
+}
+
+object NotificationStore {
+    private const val MAX_NOTICES = 15
+    private val lock = Any()
+    private val items = mutableListOf<NoticeItem>()
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    var currentIndex: Int = 0
+        private set
+
+    @Volatile
+    var isPermissionGranted: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyListeners()
+            }
+        }
+
+    fun addListener(listener: () -> Unit) {
+        if (!listeners.contains(listener)) listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        mainHandler.post {
+            listeners.forEach { listener ->
+                try {
+                    listener()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun sanitize(item: NoticeItem): NoticeItem? {
+        val safeKey = item.key.trim()
+        if (safeKey.isEmpty()) return null
+        val safeTitle = item.title.replace("\n", " ").replace("\r", " ").trim().take(120)
+        val safeText = item.text.replace("\n", " ").replace("\r", " ").trim().take(240)
+        val safeApp = item.appName.replace("\n", " ").replace("\r", " ").trim().take(40)
+        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText)
+    }
+
+    fun addOrUpdate(item: NoticeItem) {
+        val sanitized = sanitize(item) ?: return
+        synchronized(lock) {
+            items.removeAll { it.key == sanitized.key }
+            items.add(0, sanitized)
+            items.sortByDescending { it.timestamp }
+            while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
+            currentIndex = 0
+        }
+        notifyListeners()
+    }
+
+    fun removeByKey(key: String) {
+        val safeKey = key.trim()
+        if (safeKey.isEmpty()) return
+        val removed = synchronized(lock) {
+            val flag = items.removeAll { it.key == safeKey }
+            if (flag) clampIndexLocked()
+            flag
+        }
+        if (removed) notifyListeners()
+    }
+
+    fun clearAll() {
+        val changed = synchronized(lock) {
+            if (items.isNotEmpty()) {
+                items.clear()
+                currentIndex = 0
+                true
+            } else false
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun getAll(): List<NoticeItem> = synchronized(lock) { items.toList() }
+    fun getCount(): Int = synchronized(lock) { items.size }
+
+    fun getCurrent(): NoticeItem? = synchronized(lock) {
+        if (items.isEmpty()) return null
+        clampIndexLocked()
+        items.getOrNull(currentIndex)
+    }
+
+    fun next() {
+        val changed = synchronized(lock) {
+            if (items.size > 1) {
+                currentIndex = (currentIndex + 1) % items.size
+                true
+            } else false
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun prev() {
+        val changed = synchronized(lock) {
+            if (items.size > 1) {
+                currentIndex = if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
+                true
+            } else false
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun replaceAll(newItems: List<NoticeItem>) {
+        val cleaned = newItems.mapNotNull { sanitize(it) }
+            .sortedByDescending { it.timestamp }
+            .distinctBy { it.key }
+            .take(MAX_NOTICES)
+        synchronized(lock) {
+            items.clear()
+            items.addAll(cleaned)
+            currentIndex = 0
+            clampIndexLocked()
+        }
+        notifyListeners()
+    }
+
+    private fun clampIndexLocked() {
+        currentIndex = if (items.isEmpty()) 0 else currentIndex.coerceIn(0, items.lastIndex)
+    }
+}

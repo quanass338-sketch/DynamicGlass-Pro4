@@ -2,42 +2,141 @@ package com.example.dynamicglass
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("dynamic_glass_settings", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE) }
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var statusLabel: TextView? = null
+    private var themeHeaderLabel: TextView? = null
+    private var positionButton: Button? = null
+    private val themeButtons = mutableMapOf<GlassTheme, Button>()
+    private var startVerifyAttempts = 0
+    private val maxStartVerifyAttempts = 5
+    private val startVerifyIntervalMs = 400L
+
+    private val verifyStartRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            updateStatusViews()
+            if (IslandService.isRunning && Settings.canDrawOverlays(this@MainActivity)) {
+                startVerifyAttempts = 0
+                Toast.makeText(this@MainActivity, "灵动岛服务已成功运行", Toast.LENGTH_SHORT).show()
+                return
+            }
+            startVerifyAttempts++
+            if (startVerifyAttempts < maxStartVerifyAttempts) {
+                uiHandler.postDelayed(this, startVerifyIntervalMs)
+            } else {
+                startVerifyAttempts = 0
+                Toast.makeText(this@MainActivity, "服务未成功启动，请检查权限或系统后台限制", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val refreshStatusRunnable = Runnable {
+        if (!isFinishing && !isDestroyed) updateStatusViews()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildScreen()
+        buildScreenOnce()
+        updateStatusViews()
         if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
     }
 
-    private fun buildScreen() {
+    override fun onResume() {
+        super.onResume()
+        updateStatusViews()
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(verifyStartRunnable)
+        uiHandler.removeCallbacks(refreshStatusRunnable)
+        super.onDestroy()
+    }
+
+    private fun startPollingServiceStatus() {
+        startVerifyAttempts = 0
+        uiHandler.removeCallbacks(verifyStartRunnable)
+        uiHandler.postDelayed(verifyStartRunnable, startVerifyIntervalMs)
+    }
+
+    private fun scheduleStatusRefresh(delayMs: Long) {
+        uiHandler.removeCallbacks(refreshStatusRunnable)
+        uiHandler.postDelayed(refreshStatusRunnable, delayMs)
+    }
+
+    private fun isNotificationListenerEnabled(): Boolean {
+        return try {
+            val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+            val target = ComponentName(this, NotificationAccessService::class.java).flattenToString()
+            flat.split(":").any { it.equals(target, ignoreCase = true) }
+        } catch (_: Exception) {
+            NotificationStore.isPermissionGranted
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun notifyServiceRefresh() {
+        if (!IslandService.isRunning || !Settings.canDrawOverlays(this)) return
+        try {
+            startService(Intent(this, IslandService::class.java).apply { action = IslandService.ACTION_REFRESH })
+        } catch (_: Exception) { }
+    }
+
+    private fun updateStatusViews() {
+        val overlayGranted = Settings.canDrawOverlays(this)
+        val noticeEnabled = isNotificationListenerEnabled()
+        val noticeConnected = NotificationStore.isPermissionGranted
+        val running = IslandService.isRunning && overlayGranted
+        val currentTheme = GlassTheme.getCurrent(this)
+        val isBottom = prefs.getBoolean("bottom_position", false)
+        val noticeText = when {
+            noticeEnabled && noticeConnected -> "已连接"
+            noticeEnabled -> "已授权(等待连接)"
+            else -> "未授权"
+        }
+        statusLabel?.apply {
+            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText"
+            setTextColor(if (running && overlayGranted && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
+        }
+        themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
+        themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
+        positionButton?.text = if (isBottom) "当前位置：底部（点击切到顶部）" else "当前位置：顶部（点击切到底部）"
+    }
+
+    private fun buildScreenOnce() {
+        val scroll = ScrollView(this).apply { setBackgroundColor(0xFF0B1018.toInt()) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(26, 42, 26, 28)
-            setBackgroundColor(0xFF0D1020.toInt())
+            setPadding(dp(18), dp(24), dp(18), dp(32))
         }
-        fun label(value: String, size: Float = 15f) = TextView(this).apply {
+        fun label(value: String, size: Float = 15f, color: Int = 0xFFEAF3FF.toInt()) = TextView(this).apply {
             text = value
             textSize = size
-            setTextColor(0xFFEAF7FF.toInt())
-            setPadding(0, 12, 0, 6)
+            setTextColor(color)
+            setPadding(0, dp(8), 0, dp(4))
         }
         fun button(value: String, action: () -> Unit) = Button(this).apply {
             text = value
@@ -46,55 +145,83 @@ class MainActivity : Activity() {
         fun addFull(view: android.view.View) {
             root.addView(view, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 5, 0, 5) })
+            ).apply { setMargins(0, dp(3), 0, dp(3)) })
         }
 
-        addFull(label("Dynamic Glass Pro", 28f))
-        addFull(label("冰蓝玻璃 · 紫色光晕 · Android 12–16"))
-        addFull(button("授权悬浮窗权限") {
+        val deviceSubtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        addFull(label("DynamicGlass Pro 5.0", 24f))
+        addFull(label("$deviceSubtitle · 玻璃拟态灵动岛", 13f, 0xFF9FB8D8.toInt()))
+        addFull(label("运行与权限状态", 17f))
+        statusLabel = label("", 12f, 0xFFFFB74D.toInt()).also(::addFull)
+
+        addFull(button("1. 授权悬浮窗权限") {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             } else Toast.makeText(this, "悬浮窗权限已开启", Toast.LENGTH_SHORT).show()
         })
-        addFull(button("开启通知和媒体访问") {
+        addFull(button("2. 开启通知和媒体读取权限") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
-        addFull(button("启动灵动岛") {
+        addFull(button("启动灵动岛服务") {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "请先授权悬浮窗权限", Toast.LENGTH_LONG).show()
-            } else {
-                val i = Intent(this, IslandService::class.java)
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            } else try {
+                val intent = Intent(this, IslandService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                startPollingServiceStatus()
+            } catch (e: Exception) {
+                Toast.makeText(this, "启动失败：${e.message}", Toast.LENGTH_LONG).show()
             }
         })
-        addFull(button("关闭灵动岛") { stopService(Intent(this, IslandService::class.java)) })
-
-        addFull(label("外观设置", 20f))
-        addFull(label("胶囊宽度"))
-        addSeek(root, "width_dp", 176, 150, 320)
-        addFull(label("玻璃透明度"))
-        addSeek(root, "opacity", 92, 35, 100)
-        addFull(label("动画速度（数值越大越快）"))
-        addSeek(root, "animation_speed", 260, 100, 700)
-        addFull(label("显示位置"))
-        addFull(button(if (prefs.getBoolean("bottom_position", false)) "当前位置：底部（点击切换顶部）" else "当前位置：顶部（点击切换底部）") {
-            prefs.edit().putBoolean("bottom_position", !prefs.getBoolean("bottom_position", false)).apply()
-            buildScreen()
+        addFull(button("停止灵动岛服务") {
+            uiHandler.removeCallbacks(verifyStartRunnable)
+            startVerifyAttempts = 0
+            stopService(Intent(this, IslandService::class.java))
+            Toast.makeText(this, "已请求停止灵动岛服务", Toast.LENGTH_SHORT).show()
+            scheduleStatusRefresh(250L)
         })
-        addFull(label("提示：通知内容可能包含私人信息。请仅在信任设备上授予通知访问权限。", 12f))
-        setContentView(root)
+
+        themeHeaderLabel = label("", 17f).also(::addFull)
+        themeButtons.clear()
+        GlassTheme.entries.forEach { theme ->
+            val btn = button(theme.displayName) {
+                GlassTheme.setCurrent(this, theme)
+                notifyServiceRefresh()
+                Toast.makeText(this, "已切换为：${theme.displayName}", Toast.LENGTH_SHORT).show()
+                updateStatusViews()
+            }
+            themeButtons[theme] = btn
+            addFull(btn)
+        }
+
+        addFull(label("外观与位置", 17f))
+        addFull(label("基础宽度 (dp)"))
+        addSeek(root, "width_dp", 180, 140, 260)
+        positionButton = button("") {
+            prefs.edit().putBoolean("bottom_position", !prefs.getBoolean("bottom_position", false)).apply()
+            notifyServiceRefresh()
+            updateStatusViews()
+        }.also(::addFull)
+
+        addFull(label("提示：外屏受厂商 One UI 策略限制，普通悬浮窗仅保证在内屏正常工作；开机自启亦可能受后台限制。",
+            12f, 0xFF8A9AB0.toInt()))
+        scroll.addView(root)
+        setContentView(scroll)
     }
 
     private fun addSeek(root: LinearLayout, key: String, default: Int, min: Int, max: Int) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val seek = SeekBar(this).apply {
             this.max = max - min
             progress = (prefs.getInt(key, default) - min).coerceIn(0, max - min)
         }
         val value = TextView(this).apply {
-            setTextColor(0xFFBDEBFF.toInt())
+            setTextColor(0xFF80D8FF.toInt())
             text = (seek.progress + min).toString()
-            minWidth = 48
+            minWidth = dp(36)
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -103,12 +230,11 @@ class MainActivity : Activity() {
                 if (fromUser) prefs.edit().putInt(key, v).apply()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { notifyServiceRefresh() }
         })
         row.addView(seek, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(value)
         root.addView(row, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 }

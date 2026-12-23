@@ -1,91 +1,235 @@
 package com.example.dynamicglass
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 
 class IslandService : Service() {
-    private lateinit var windowManager: WindowManager
+    private var windowManager: WindowManager? = null
+    private var keyguardManager: KeyguardManager? = null
     private var islandView: IslandView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var isReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val km = keyguardManager ?: return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    islandView?.visibility = View.GONE
+                    islandView?.pauseAnimation()
+                }
+                Intent.ACTION_SCREEN_ON -> if (!km.isKeyguardLocked) {
+                    islandView?.visibility = View.VISIBLE
+                    islandView?.resumeAnimation()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    islandView?.visibility = View.VISIBLE
+                    islandView?.resumeAnimation()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = false
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground failed", e)
+            stopSelf()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Overlay permission missing during onCreate")
+            cleanupResources()
+            stopSelf()
+            return
+        }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showIsland()
+        keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
+        registerScreenReceiver()
+        val shown = showIsland()
+        isRunning = shown
+        if (!shown) {
+            cleanupResources()
+            stopSelf()
+        }
     }
 
-    private fun showIsland() {
-        if (islandView != null) return
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "Overlay permission revoked, cleaning up")
+            cleanupResources()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (islandView == null) {
+            val shown = showIsland()
+            isRunning = shown
+            if (!shown) {
+                cleanupResources()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        } else {
+            updatePositionIfNeeded()
+            islandView?.refreshConfig()
+        }
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updatePositionIfNeeded()
+        islandView?.refreshConfig()
+    }
+
+    private fun updatePositionIfNeeded() {
+        val wm = windowManager ?: return
+        val view = islandView ?: return
+        val params = layoutParams ?: return
+        val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean("bottom_position", false)
+        val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+        if (params.gravity != targetGravity) {
+            params.gravity = targetGravity
+            try { wm.updateViewLayout(view, params) }
+            catch (e: Exception) { Log.w(TAG, "updateViewLayout failed", e) }
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (isReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else registerReceiver(screenReceiver, filter)
+            isReceiverRegistered = true
+        } catch (e: Exception) {
+            isReceiverRegistered = false
+            Log.w(TAG, "registerScreenReceiver failed", e)
+        }
+    }
+
+    private fun showIsland(): Boolean {
+        if (islandView != null) return true
+        val wm = windowManager ?: return false
+        if (!Settings.canDrawOverlays(this)) return false
         val view = IslandView(this)
         @Suppress("DEPRECATION")
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            WindowManager.LayoutParams.TYPE_PHONE
-
+        } else WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = (if (getSharedPreferences("dynamic_glass_settings", MODE_PRIVATE)
-                    .getBoolean("bottom_position", false)) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = dp(32)
+            val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean("bottom_position", false)
+            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            y = dp(28)
         }
-        try {
-            windowManager.addView(view, params)
+        return try {
+            wm.addView(view, params)
             islandView = view
+            layoutParams = params
+            if (keyguardManager?.isKeyguardLocked == true) {
+                view.visibility = View.GONE
+                view.pauseAnimation()
+            }
+            true
         } catch (e: Exception) {
-            stopSelf()
+            Log.e(TAG, "addView failed", e)
+            false
         }
+    }
+
+    private fun cleanupResources() {
+        isRunning = false
+        QuickActionsHelper.unregisterTorchCallback(this, this)
+        if (isReceiverRegistered) {
+            try { unregisterReceiver(screenReceiver) }
+            catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
+            isReceiverRegistered = false
+        }
+        islandView?.let { view ->
+            view.pauseAnimation()
+            try { windowManager?.removeView(view) }
+            catch (e: Exception) { Log.w(TAG, "removeView failed", e) }
+        }
+        islandView = null
+        layoutParams = null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+            else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Exception) { }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        islandView?.let {
-            try { windowManager.removeView(it) } catch (_: Exception) {}
-        }
-        islandView = null
+        cleanupResources()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "Dynamic Glass", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Keeps the Dynamic Glass overlay running" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass Pro 5.0",
+                NotificationManager.IMPORTANCE_LOW).apply {
+                description = "保持灵动岛悬浮窗服务运行"
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26)
-            Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-        return builder
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dynamic Glass is active")
-            .setContentText("Tap the app to manage the floating island")
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
+        else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Dynamic Glass Pro 5.0 运行中")
+            .setContentText("点击应用以切换玻璃主题或管理设置")
             .setOngoing(true)
             .build()
     }
 
     companion object {
+        private const val TAG = "DynamicGlass-Service"
+        const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
+        @Volatile var isRunning: Boolean = false
+            private set
     }
 }
