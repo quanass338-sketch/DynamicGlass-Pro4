@@ -13,7 +13,7 @@ set "GRADLE_BOOTSTRAP_DIR=%DIST_DIR%"
 
 if not exist "%GRADLE_HOME%\bin\gradle.bat" (
     powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $zip=Join-Path $env:TEMP 'gradle-8.13-bin.zip'; Invoke-WebRequest -Uri '%DIST_URL%' -OutFile $zip; $actual=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant(); if ($actual -ne '%DIST_SHA256%') { Remove-Item $zip -Force; throw 'Gradle distribution checksum mismatch.' }; if (Test-Path $env:GRADLE_BOOTSTRAP_DIR) { Remove-Item $env:GRADLE_BOOTSTRAP_DIR -Recurse -Force }; New-Item -ItemType Directory -Path $env:GRADLE_BOOTSTRAP_DIR -Force | Out-Null; Expand-Archive -LiteralPath $zip -DestinationPath $env:GRADLE_BOOTSTRAP_DIR -Force; Remove-Item $zip -Force"
-    if errorlevel 1 exit /b %ERRORLEVEL%
+    if errorlevel 1 exit /b 1
 )
 
 if not exist "%SCRIPT_DIR%gradle\wrapper\gradle-wrapper.jar" goto generate
@@ -23,7 +23,7 @@ goto run
 
 :generate
 call "%GRADLE_HOME%\bin\gradle.bat" -p "%SCRIPT_DIR%" wrapper --gradle-version "%GRADLE_VERSION%" --distribution-type bin --gradle-distribution-sha256-sum "%DIST_SHA256%"
-if errorlevel 1 exit /b %ERRORLEVEL%
+if errorlevel 1 exit /b 1
 
 :run
 findstr /C:"DYNAMICGLASS_BOOTSTRAP" "%~f0" >nul
