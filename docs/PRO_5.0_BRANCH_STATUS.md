@@ -14,13 +14,23 @@
 - IslandService.kt: foreground overlay lifecycle, lock-screen visibility handling, configuration refresh, and resource cleanup.
 - MediaBridge.kt: centralized MediaController ownership, callback-generation checks, metadata/art updates, playback capabilities, safe position arithmetic, and transport controls.
 - NotificationAccessService.kt: notification synchronization and active media-session attachment.
+- BatteryStatusStore.kt: live battery percentage, charging state, temperature, voltage, best-effort power estimate, and OS-provided charge-time estimate.
+- IslandService.kt: lifecycle-safe battery broadcast registration and cleanup.
+- IslandView.kt: battery state shown in the compact capsule and expanded capsule when higher-priority media/notification content is absent.
 - AndroidManifest.xml: foreground-service declarations, optional flash feature, and package-visibility queries for quick-action intents.
 
 ## Build and validation status
 
-The repository includes an Android CI workflow using JDK 17, Gradle 8.13, and Android SDK Platform 36. A successful GitHub Actions run is required before calling this branch build-verified.
+The repository includes an Android CI workflow using JDK 17, Gradle 8.13, and Android SDK Platform 36. The earlier capsule UI commit passed GitHub Actions. The live-battery integration has been committed separately and requires its own CI result before it can be called build-verified.
 
 No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen overlay behavior is controlled by Samsung One UI and is not guaranteed by a standard Android application overlay.
+
+## Pro 5.0 implementation status
+
+- Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
+- Phase 2 progress: live battery and charging snapshot is integrated into the foreground service and capsule UI.
+- Not yet implemented: notification RemoteInput/action execution, OTP parsing/copy/undo, dedicated call UI, timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
+- Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
 
