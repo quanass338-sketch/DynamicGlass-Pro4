@@ -321,7 +321,7 @@ class IslandView(context: Context) : View(context) {
                 "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
             }
             secondaryPaint.textSize = dp(10f)
-            val controlsWidth = when { notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
+            val controlsWidth = when { NotificationStore.hasUndo() -> dp(70f); notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
             val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
             canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
@@ -335,7 +335,8 @@ class IslandView(context: Context) : View(context) {
                 undoRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         }
 
-        val actions = notice?.actions.orEmpty()
+        // Undo temporarily owns the trailing control area to avoid overlapping action/page buttons.
+        val actions = if (NotificationStore.hasUndo()) emptyList() else notice?.actions.orEmpty()
         if (actions.isNotEmpty()) {
             drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
             drawAction(canvas, secondActionRect, actions.getOrNull(1)?.label)
@@ -377,13 +378,13 @@ class IslandView(context: Context) : View(context) {
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
-            prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
-            nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
-            firstActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
-            secondActionRect.contains(x, y) && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
+            prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
+            nextNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
+            firstActionRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
+            secondActionRect.contains(x, y) && !NotificationStore.hasUndo() && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
             else -> TouchTarget.NONE
         }
