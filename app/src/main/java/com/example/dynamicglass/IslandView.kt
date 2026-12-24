@@ -60,10 +60,20 @@ class IslandView(context: Context) : View(context) {
         color = Color.BLACK
         style = Paint.Style.FILL
     }
+    private val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(2.6f)
+    }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(1f)
     }
+    private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(24, 255, 255, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = dp(0.65f)
+    }
+    private val innerCapsuleRect = RectF()
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = dp(12f)
@@ -300,18 +310,26 @@ class IslandView(context: Context) : View(context) {
         super.onDraw(canvas)
         val theme = GlassTheme.getCurrent(context)
         val radius = height / 2f
+        val pulse = if (theme.isAnimated) (sin(phase.toDouble()).toFloat() + 1f) / 2f else 0.25f
 
-        // Keep the island black in every theme; theme color is only a restrained rim/accent.
+        // The island remains a true black capsule. Three restrained edge layers
+        // add separation from the wallpaper without tinting the black surface.
         backgroundPaint.color = Color.BLACK
         canvas.drawRoundRect(capsuleRect, radius, radius, backgroundPaint)
 
-        borderPaint.color = if (theme.isAnimated) {
-            val pulse = (sin(phase.toDouble()).toFloat() + 1f) / 2f
-            withAlpha(theme.borderColor, (65 + pulse * 100).toInt())
-        } else {
-            withAlpha(theme.borderColor, 90)
-        }
+        outerRimPaint.color = withAlpha(theme.borderColor, (12 + pulse * 16).toInt())
+        canvas.drawRoundRect(capsuleRect, radius, radius, outerRimPaint)
+
+        borderPaint.color = withAlpha(theme.borderColor,
+            if (theme.isAnimated) (62 + pulse * 48).toInt() else 76)
         canvas.drawRoundRect(capsuleRect, radius, radius, borderPaint)
+
+        innerCapsuleRect.set(capsuleRect)
+        innerCapsuleRect.inset(dp(1.35f), dp(1.35f))
+        innerRimPaint.color = Color.argb(22, 255, 255, 255)
+        canvas.drawRoundRect(innerCapsuleRect,
+            (radius - dp(1.35f)).coerceAtLeast(0f),
+            (radius - dp(1.35f)).coerceAtLeast(0f), innerRimPaint)
 
         accentPaint.color = theme.accentColor
         // Cross-fade content while the capsule bounds animate, keeping both
