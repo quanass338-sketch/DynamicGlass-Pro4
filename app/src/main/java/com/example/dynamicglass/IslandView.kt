@@ -45,7 +45,7 @@ class IslandView(context: Context) : View(context) {
         color = Color.WHITE
         textSize = dp(12f)
         typeface = android.graphics.Typeface.create(
-            android.graphics.Typeface.DEFAULT, android.graphics.Typeface.MEDIUM
+            android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL
         )
     }
     private val secondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
