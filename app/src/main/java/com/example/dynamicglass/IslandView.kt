@@ -130,6 +130,8 @@ class IslandView(context: Context) : View(context) {
     private var pressedTarget = TouchTarget.NONE
     private var isSeekingMedia = false
     private var seekPreviewPositionMs = 0L
+    private var seekStartPositionMs = 0L
+    private var hasDispatchedMediaSeek = false
     private var lastSeekDispatchAtMs = 0L
     private var transitionIncomingKey: String? = null
 
@@ -801,6 +803,7 @@ class IslandView(context: Context) : View(context) {
             if (now - lastSeekDispatchAtMs >= 120L) {
                 lastSeekDispatchAtMs = now
                 MediaBridge.seekToPosition(seekPreviewPositionMs)
+                hasDispatchedMediaSeek = true
             }
         }
     }
@@ -813,6 +816,8 @@ class IslandView(context: Context) : View(context) {
                 pressedTarget = hitTest(event.x, event.y)
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
                     isSeekingMedia = true
+                    seekStartPositionMs = MediaBridge.getCurrentPositionMs()
+                    hasDispatchedMediaSeek = false
                     lastSeekDispatchAtMs = 0L
                     updateMediaSeekPreview(event.x, dispatch = false)
                 }
@@ -826,7 +831,12 @@ class IslandView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (isSeekingMedia) {
+                    // A canceled gesture must not leave an intermediate remote seek applied.
+                    if (hasDispatchedMediaSeek) {
+                        MediaBridge.seekToPosition(seekStartPositionMs)
+                    }
                     isSeekingMedia = false
+                    hasDispatchedMediaSeek = false
                     invalidate()
                 }
                 pressedTarget = TouchTarget.NONE
@@ -837,6 +847,7 @@ class IslandView(context: Context) : View(context) {
                     updateMediaSeekPreview(event.x, dispatch = false)
                     MediaBridge.seekToPosition(seekPreviewPositionMs)
                     isSeekingMedia = false
+                    hasDispatchedMediaSeek = false
                     pressedTarget = TouchTarget.NONE
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     invalidate()
