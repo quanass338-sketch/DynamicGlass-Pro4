@@ -17,9 +17,13 @@ class NotificationAccessService : NotificationListenerService() {
     @Volatile
     private var listenerConnected = false
 
+    // Invalidates media-session queries that began during an earlier listener lifecycle.
+    private var lifecycleGeneration = 0L
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         synchronized(lifecycleLock) {
+            lifecycleGeneration++
             listenerConnected = true
             NotificationStore.isPermissionGranted = true
         }
@@ -29,11 +33,12 @@ class NotificationAccessService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         synchronized(lifecycleLock) {
+            lifecycleGeneration++
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            MediaBridge.attach(null)
         }
-        MediaBridge.attach(null)
         super.onListenerDisconnected()
     }
 
@@ -58,30 +63,40 @@ class NotificationAccessService : NotificationListenerService() {
 
     override fun onDestroy() {
         synchronized(lifecycleLock) {
+            lifecycleGeneration++
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            MediaBridge.attach(null)
         }
-        MediaBridge.attach(null)
         super.onDestroy()
     }
 
     private fun refreshMediaController() {
-        if (!listenerConnected) return
+        val requestGeneration = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            lifecycleGeneration
+        }
         try {
             val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
             val activeList = sessions.getActiveSessions(
                 ComponentName(this, NotificationAccessService::class.java)
             )
-            if (!listenerConnected) return
             val active = activeList.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
-            if (listenerConnected) MediaBridge.attach(active)
+            synchronized(lifecycleLock) {
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    MediaBridge.attach(active)
+                }
+            }
         } catch (e: SecurityException) {
-            if (!listenerConnected) return
-            NotificationStore.isPermissionGranted = false
-            MediaBridge.attach(null)
+            synchronized(lifecycleLock) {
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    NotificationStore.isPermissionGranted = false
+                    MediaBridge.attach(null)
+                }
+            }
             Log.w(TAG, "Notification access not granted", e)
         } catch (e: Exception) {
             Log.w(TAG, "Unable to read media sessions", e)
