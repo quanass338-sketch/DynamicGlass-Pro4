@@ -3,56 +3,77 @@ package com.example.dynamicglass
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.sin
 
+/**
+ * Compact Dynamic Island surface.
+ *
+ * The collapsed state is intentionally a small, solid-black capsule.
+ * The expanded state remains a horizontal capsule instead of turning into
+ * a large notification card.
+ */
 class IslandView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
+
     private var expanded = false
     private var phase = 0f
     private var isPaused = false
     private var lastClickTime = 0L
+    private var downX = 0f
+    private var downY = 0f
     private var cachedTheme: GlassTheme? = null
-    private var cachedWidth = 0
-    private var cachedHeight = 0
-    private var cachedShader: LinearGradient? = null
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.FILL
+    }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(1.2f)
+        strokeWidth = dp(1f)
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        color = Color.WHITE
+        textSize = dp(12f)
+        typeface = android.graphics.Typeface.create(
+            android.graphics.Typeface.DEFAULT, android.graphics.Typeface.MEDIUM
+        )
     }
-    private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 255, 255, 255) }
-    private val disabledTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(100, 255, 255, 255) }
+    private val secondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(190, 195, 205)
+        textSize = dp(10f)
+    }
+    private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val controlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(42, 255, 255, 255)
+        style = Paint.Style.FILL
+    }
+    private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(55, 255, 255, 255)
+        strokeWidth = dp(1f)
+    }
 
-    private val rootRect = RectF()
-    private val noticeCardRect = RectF()
+    private val capsuleRect = RectF()
     private val prevMediaRect = RectF()
     private val playMediaRect = RectF()
     private val nextMediaRect = RectF()
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
-    private val quickRects = Array(5) { RectF() }
 
     private enum class TouchTarget {
-        NONE, EXPAND_COLLAPSE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT,
-        NOTICE_PREV, NOTICE_NEXT, QUICK_SETTINGS, QUICK_CLOCK,
-        QUICK_CALENDAR, QUICK_CAMERA, QUICK_TORCH
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, NOTICE_PREV, NOTICE_NEXT
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -60,17 +81,22 @@ class IslandView(context: Context) : View(context) {
 
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (!isPaused && GlassTheme.getCurrent(context).isAnimated) {
-                phase = (phase + 0.05f) % (Math.PI.toFloat() * 2f)
+            if (isPaused) return
+            val theme = GlassTheme.getCurrent(context)
+            if (theme.isAnimated) {
+                phase = (phase + 0.045f) % (Math.PI.toFloat() * 2f)
                 invalidate()
-                handler.postDelayed(this, if (expanded) 100L else 180L)
+                handler.postDelayed(this, 80L)
             } else {
-                handler.postDelayed(this, 800L)
+                handler.postDelayed(this, 600L)
             }
         }
     }
 
-    init { contentDescription = "Dynamic Glass 灵动岛，点击展开或收起" }
+    init {
+        contentDescription = "DynamicGlass 灵动岛，点击展开或收起"
+        isClickable = true
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -101,7 +127,7 @@ class IslandView(context: Context) : View(context) {
     }
 
     fun refreshConfig() {
-        cachedShader = null
+        cachedTheme = null
         requestLayout()
         invalidate()
     }
@@ -109,184 +135,247 @@ class IslandView(context: Context) : View(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val prefs = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
         val screenWidthDp = (resources.displayMetrics.widthPixels / density).toInt()
-        val maxAvailableDp = (screenWidthDp - 16).coerceAtLeast(120)
-        val baseWidth = prefs.getInt("width_dp", 180)
-            .coerceIn(120, (screenWidthDp - 24).coerceAtLeast(120))
-        val wDp = if (expanded) {
-            val desiredExpandedDp = (baseWidth + 140).coerceAtMost(maxAvailableDp)
-            if (maxAvailableDp >= 280) desiredExpandedDp.coerceAtLeast(280) else maxAvailableDp
-        } else baseWidth.coerceAtMost(maxAvailableDp)
-        setMeasuredDimension(dpInt(wDp), dpInt(if (expanded) 176 else 40))
+        val maxWidthDp = (screenWidthDp - 24).coerceAtLeast(120)
+        val baseWidthDp = prefs.getInt("width_dp", 186).coerceIn(120, maxWidthDp)
+        // Expansion adds horizontal room, not a tall card.
+        val measuredWidthDp = if (expanded) {
+            (baseWidthDp + 104).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120))
+        } else {
+            baseWidthDp.coerceAtMost(maxWidthDp)
+        }
+        val measuredHeightDp = if (expanded) 82 else 38
+        setMeasuredDimension(dpInt(measuredWidthDp), dpInt(measuredHeightDp))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        rootRect.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
-        updateLayoutRects(w.toFloat())
-        cachedShader = null
+        capsuleRect.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
+        updateControlRects(w.toFloat())
     }
 
-    private fun updateLayoutRects(w: Float) {
-        prevMediaRect.set(w - dp(126f), dp(10f), w - dp(92f), dp(36f))
-        playMediaRect.set(w - dp(86f), dp(10f), w - dp(52f), dp(36f))
-        nextMediaRect.set(w - dp(46f), dp(10f), w - dp(12f), dp(36f))
-        noticeCardRect.set(dp(12f), dp(46f), w - dp(12f), dp(116f))
-        prevNoticeRect.set(w - dp(94f), dp(84f), w - dp(66f), dp(108f))
-        nextNoticeRect.set(w - dp(60f), dp(84f), w - dp(32f), dp(108f))
-        val gap = dp(4f)
-        val totalW = (w - dp(24f) - gap * 4).coerceAtLeast(0f)
-        val btnW = totalW / 5f
-        for (i in 0..4) {
-            val left = dp(12f) + i * (btnW + gap)
-            quickRects[i].set(left, dp(128f), left + btnW, dp(162f))
-        }
+    private fun updateControlRects(w: Float) {
+        val buttonSize = dp(28f)
+        val top = dp(7f)
+        nextMediaRect.set(w - dp(10f) - buttonSize, top, w - dp(10f), top + buttonSize)
+        playMediaRect.set(nextMediaRect.left - dp(5f) - buttonSize, top,
+            nextMediaRect.left - dp(5f), top + buttonSize)
+        prevMediaRect.set(playMediaRect.left - dp(5f) - buttonSize, top,
+            playMediaRect.left - dp(5f), top + buttonSize)
+
+        val noticeButtonSize = dp(22f)
+        val noticeTop = dp(48f)
+        nextNoticeRect.set(w - dp(12f) - noticeButtonSize, noticeTop,
+            w - dp(12f), noticeTop + noticeButtonSize)
+        prevNoticeRect.set(nextNoticeRect.left - dp(4f) - noticeButtonSize, noticeTop,
+            nextNoticeRect.left - dp(4f), noticeTop + noticeButtonSize)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val theme = GlassTheme.getCurrent(context)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val radius = if (expanded) dp(24f) else h / 2f
+        val radius = height / 2f
 
-        if (theme.isAnimated) {
-            val offset = sin(phase.toDouble()).toFloat() * w * 0.25f
-            bgPaint.shader = LinearGradient(offset, 0f, w + offset, h,
-                theme.bgStartColor, theme.bgEndColor, Shader.TileMode.CLAMP)
+        // Keep the island black in every theme; theme color is only a restrained rim/accent.
+        backgroundPaint.color = Color.BLACK
+        canvas.drawRoundRect(capsuleRect, radius, radius, backgroundPaint)
+
+        borderPaint.color = if (theme.isAnimated) {
+            val pulse = (sin(phase.toDouble()).toFloat() + 1f) / 2f
+            withAlpha(theme.borderColor, (65 + pulse * 100).toInt())
         } else {
-            if (cachedShader == null || cachedTheme != theme || cachedWidth != width || cachedHeight != height) {
-                cachedTheme = theme
-                cachedWidth = width
-                cachedHeight = height
-                cachedShader = LinearGradient(0f, 0f, w, h,
-                    theme.bgStartColor, theme.bgEndColor, Shader.TileMode.CLAMP)
-            }
-            bgPaint.shader = cachedShader
+            withAlpha(theme.borderColor, 90)
         }
-        canvas.drawRoundRect(rootRect, radius, radius, bgPaint)
-        borderPaint.color = theme.borderColor
-        canvas.drawRoundRect(rootRect, radius, radius, borderPaint)
-        textPaint.color = theme.textColor
-        subTextPaint.color = theme.subTextColor
-        if (expanded) drawExpanded(canvas, w) else drawCollapsed(canvas, w, h)
+        canvas.drawRoundRect(capsuleRect, radius, radius, borderPaint)
+
+        accentPaint.color = theme.accentColor
+        if (expanded) drawExpanded(canvas) else drawCollapsed(canvas)
     }
 
-    private fun drawCollapsed(canvas: Canvas, w: Float, h: Float) {
+    private fun drawCollapsed(canvas: Canvas) {
         val notice = NotificationStore.getCurrent()
+        val hasMedia = MediaBridge.hasActiveSession
         val label = when {
-            MediaBridge.isPlaying -> "♪ ${truncate(MediaBridge.title, 12)}"
-            notice != null -> "${truncate(notice.title, 12)} (${NotificationStore.getCount()})"
-            else -> "Dynamic Glass"
+            hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
+            notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
+            else -> "DynamicGlass"
         }
-        textPaint.textSize = dp(13f)
-        canvas.drawText(label, (w - textPaint.measureText(label)) / 2f, h / 2f + dp(4.5f), textPaint)
+
+        // A small live indicator replaces the old centered product-name label.
+        val centerY = height / 2f
+        if (hasMedia && MediaBridge.isPlaying) {
+            for (i in 0..3) {
+                val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
+                val x = dp(15f + i * 4f)
+                canvas.drawRoundRect(x, centerY - barHeight / 2f, x + dp(2.5f),
+                    centerY + barHeight / 2f, dp(2f), dp(2f), accentPaint)
+            }
+        } else {
+            canvas.drawCircle(dp(21f), centerY, dp(4f), accentPaint)
+        }
+
+        textPaint.textSize = dp(11.5f)
+        val available = (width - dp(48f)).coerceAtLeast(0f)
+        val shown = fitText(label, available, textPaint)
+        canvas.drawText(shown, dp(34f),
+            centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+
+        if (hasMedia || notice != null) {
+            val dotX = width - dp(14f)
+            canvas.drawCircle(dotX, centerY, dp(2.5f), accentPaint)
+        }
     }
 
-    private fun drawExpanded(canvas: Canvas, w: Float) {
-        textPaint.textSize = dp(13f)
-        val mediaLine = if (MediaBridge.hasActiveSession) {
-            "${if (MediaBridge.isPlaying) "播放中" else "已暂停"} · ${truncate(MediaBridge.title, 14)}"
-        } else "未在播放"
-        canvas.drawText(mediaLine, dp(16f), dp(28f), textPaint)
+    private fun drawExpanded(canvas: Canvas) {
+        val mediaActive = MediaBridge.hasActiveSession
+        val mediaTitle = when {
+            mediaActive && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 22)
+            else -> "未在播放"
+        }
+        val artist = if (mediaActive && MediaBridge.artist.isNotBlank()) {
+            truncate(MediaBridge.artist, 25)
+        } else if (mediaActive) {
+            if (MediaBridge.isPlaying) "正在播放" else "已暂停"
+        } else {
+            "点击胶囊可收起"
+        }
 
-        subTextPaint.textSize = dp(12f)
-        disabledTextPaint.textSize = dp(12f)
-        val canToggle = if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay
-        drawButton(canvas, prevMediaRect, "⏮", MediaBridge.canSkipPrev)
-        drawButton(canvas, playMediaRect, if (MediaBridge.isPlaying) "⏸" else "▶", canToggle)
-        drawButton(canvas, nextMediaRect, "⏭", MediaBridge.canSkipNext)
+        // Top row: compact media information and transport controls.
+        textPaint.textSize = dp(11.5f)
+        canvas.drawText(mediaTitle, dp(14f), dp(22f), textPaint)
+        secondaryPaint.textSize = dp(9.5f)
+        canvas.drawText(artist, dp(14f), dp(36f), secondaryPaint)
 
-        canvas.drawRoundRect(noticeCardRect, dp(14f), dp(14f), pillPaint)
+        drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
+        drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
+            if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
+        drawControl(canvas, nextMediaRect, "›", MediaBridge.canSkipNext)
+
+        canvas.drawLine(dp(12f), dp(43f), width - dp(12f), dp(43f), dividerPaint)
+
+        // Bottom row: one notification preview, not a separate rectangular card.
         val notice = NotificationStore.getCurrent()
         val count = NotificationStore.getCount()
-        if (notice != null) {
-            textPaint.textSize = dp(12f)
-            canvas.drawText("${truncate(notice.appName, 6)} · ${truncate(notice.title, 12)} ${notice.formattedTime()} (${NotificationStore.currentIndex + 1}/$count)",
-                dp(22f), dp(68f), textPaint)
-            subTextPaint.textSize = dp(11f)
-            canvas.drawText(truncate(notice.text.ifBlank { "无正文内容" }, 22), dp(22f), dp(96f), subTextPaint)
-            drawButton(canvas, prevNoticeRect, "‹", count > 1)
-            drawButton(canvas, nextNoticeRect, "›", count > 1)
+        val noticeLabel = if (notice == null) {
+            if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
         } else {
-            subTextPaint.textSize = dp(12f)
-            canvas.drawText(if (NotificationStore.isPermissionGranted) "暂无新通知" else "请先开启通知读取权限",
-                dp(22f), dp(86f), subTextPaint)
+            "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
         }
+        secondaryPaint.textSize = dp(10f)
+        val controlsWidth = if (count > 1) dp(58f) else dp(8f)
+        val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
+        canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
 
-        val labels = listOf("设置", "时钟", "日历", "相机",
-            if (QuickActionsHelper.isTorchEnabled()) "灯开" else "灯关")
-        for (i in 0..4) drawButton(canvas, quickRects[i], labels[i], true)
+        if (count > 1) {
+            drawControl(canvas, prevNoticeRect, "‹", true)
+            drawControl(canvas, nextNoticeRect, "›", true)
+            textPaint.textSize = dp(8f)
+            textPaint.color = Color.LTGRAY
+            val page = "${NotificationStore.currentIndex + 1}/$count"
+            canvas.drawText(page, prevNoticeRect.left - dp(22f), dp(63f), textPaint)
+            textPaint.color = Color.WHITE
+        }
     }
 
-    private fun drawButton(canvas: Canvas, rect: RectF, text: String, enabled: Boolean) {
-        canvas.drawRoundRect(rect, dp(10f), dp(10f), pillPaint)
-        val paint = if (enabled) subTextPaint else disabledTextPaint
-        canvas.drawText(text, rect.left + (rect.width() - paint.measureText(text)) / 2f,
-            rect.centerY() + dp(4f), paint)
+    private fun drawControl(canvas: Canvas, rect: RectF, label: String, enabled: Boolean) {
+        controlPaint.alpha = if (enabled) 52 else 22
+        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, controlPaint)
+        val paint = if (enabled) textPaint else secondaryPaint
+        paint.textSize = dp(12f)
+        val x = rect.centerX() - paint.measureText(label) / 2f
+        val y = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
+        canvas.drawText(label, x, y, paint)
     }
 
     private fun hitTest(x: Float, y: Float): TouchTarget {
-        if (!expanded) return TouchTarget.EXPAND_COLLAPSE
+        if (!expanded) return TouchTarget.CAPSULE
         return when {
             prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
             prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_NEXT
-            quickRects[0].contains(x, y) -> TouchTarget.QUICK_SETTINGS
-            quickRects[1].contains(x, y) -> TouchTarget.QUICK_CLOCK
-            quickRects[2].contains(x, y) -> TouchTarget.QUICK_CALENDAR
-            quickRects[3].contains(x, y) -> TouchTarget.QUICK_CAMERA
-            quickRects[4].contains(x, y) -> TouchTarget.QUICK_TORCH
-            rootRect.contains(x, y) -> TouchTarget.EXPAND_COLLAPSE
+            capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
             else -> TouchTarget.NONE
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { pressedTarget = hitTest(event.x, event.y); return true }
-            MotionEvent.ACTION_CANCEL -> { pressedTarget = TouchTarget.NONE; return true }
-            MotionEvent.ACTION_UP -> {
-                val downTarget = pressedTarget
-                val upTarget = hitTest(event.x, event.y)
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                pressedTarget = hitTest(event.x, event.y)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
                 pressedTarget = TouchTarget.NONE
-                if (downTarget == TouchTarget.NONE || downTarget != upTarget) return true
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val target = pressedTarget
+                pressedTarget = TouchTarget.NONE
+                val dx = event.x - downX
+                val dy = event.y - downY
+
+                // Horizontal swipes cycle notifications while expanded.
+                if (expanded && abs(dx) > dp(34f) && abs(dx) > abs(dy) &&
+                    NotificationStore.getCount() > 1) {
+                    if (dx < 0) NotificationStore.next() else NotificationStore.prev()
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    return true
+                }
+
+                if (target == TouchTarget.NONE || target != hitTest(event.x, event.y)) return true
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastClickTime < 160L) return true
+                if (now - lastClickTime < 140L) return true
                 lastClickTime = now
-                when (upTarget) {
-                    TouchTarget.EXPAND_COLLAPSE -> {
+
+                when (target) {
+                    TouchTarget.CAPSULE -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         expanded = !expanded
                         requestLayout()
                         invalidate()
                     }
-                    TouchTarget.MEDIA_PREV -> { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); MediaBridge.skipToPrevious(); invalidate() }
-                    TouchTarget.MEDIA_PLAY -> { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); MediaBridge.togglePlayback(); invalidate() }
-                    TouchTarget.MEDIA_NEXT -> { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); MediaBridge.skipToNext(); invalidate() }
-                    TouchTarget.NOTICE_PREV -> { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); NotificationStore.prev() }
-                    TouchTarget.NOTICE_NEXT -> { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); NotificationStore.next() }
-                    TouchTarget.QUICK_SETTINGS -> QuickActionsHelper.openSettings(context)
-                    TouchTarget.QUICK_CLOCK -> QuickActionsHelper.openClock(context)
-                    TouchTarget.QUICK_CALENDAR -> QuickActionsHelper.openCalendar(context)
-                    TouchTarget.QUICK_CAMERA -> QuickActionsHelper.openCamera(context)
-                    TouchTarget.QUICK_TORCH -> {
+                    TouchTarget.MEDIA_PREV -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        QuickActionsHelper.toggleFlashlight(context)
-                        invalidate()
+                        MediaBridge.skipToPrevious()
                     }
+                    TouchTarget.MEDIA_PLAY -> {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        MediaBridge.togglePlayback()
+                    }
+                    TouchTarget.MEDIA_NEXT -> {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        MediaBridge.skipToNext()
+                    }
+                    TouchTarget.NOTICE_PREV -> NotificationStore.prev()
+                    TouchTarget.NOTICE_NEXT -> NotificationStore.next()
                     TouchTarget.NONE -> Unit
                 }
+                invalidate()
                 return true
             }
         }
         return true
     }
 
-    private fun truncate(s: String, maxLen: Int): String =
-        if (s.length > maxLen) s.take(maxLen) + "…" else s
+    private fun fitText(value: String, maxWidth: Float, paint: Paint): String {
+        if (maxWidth <= 0f) return ""
+        if (paint.measureText(value) <= maxWidth) return value
+        var result = value
+        while (result.isNotEmpty() && paint.measureText("$result…") > maxWidth) {
+            result = result.dropLast(1)
+        }
+        return if (result.isEmpty()) "" else "$result…"
+    }
 
-    private fun dp(v: Float): Float = v * density
-    private fun dpInt(v: Int): Int = (v * density).toInt()
+    private fun truncate(value: String, maxLength: Int): String =
+        if (value.length > maxLength) value.take(maxLength) + "…" else value
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
+    private fun dp(value: Float): Float = value * density
+    private fun dpInt(value: Int): Int = (value * density).toInt()
 }
