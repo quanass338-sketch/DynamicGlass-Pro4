@@ -918,6 +918,7 @@ class IslandView(context: Context) : View(context) {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToNext()
                     }
+                    TouchTarget.MEDIA_SEEK -> Unit // Seek is dispatched by the drag gesture handler.
                     TouchTarget.OTP_COPY -> {
                         val code = NotificationStore.getCurrent()?.otpCode
                         if (!code.isNullOrBlank()) {
