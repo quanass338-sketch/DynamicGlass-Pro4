@@ -37,6 +37,7 @@ object NotificationStore {
     private const val MAX_NOTICES = 15
     private val lock = Any()
     private val items = mutableListOf<NoticeItem>()
+    private var recentlyDismissed: NoticeItem? = null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -92,6 +93,36 @@ object NotificationStore {
         }
         notifyListeners()
     }
+
+    /** Hides a notice from the island only; the system notification remains untouched. */
+    fun dismissCurrent(): Boolean {
+        val removed = synchronized(lock) {
+            if (items.isEmpty()) return@synchronized null
+            val index = currentIndex.coerceIn(0, items.lastIndex)
+            val item = items.removeAt(index)
+            recentlyDismissed = item
+            clampIndexLocked()
+            item
+        }
+        if (removed != null) notifyListeners()
+        return removed != null
+    }
+
+    fun undoDismiss(): Boolean {
+        val restored = synchronized(lock) {
+            val item = recentlyDismissed ?: return@synchronized false
+            recentlyDismissed = null
+            items.removeAll { it.key == item.key }
+            items.add(0, item)
+            while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
+            currentIndex = 0
+            true
+        }
+        if (restored) notifyListeners()
+        return restored
+    }
+
+    fun hasUndo(): Boolean = synchronized(lock) { recentlyDismissed != null }
 
     fun removeByKey(key: String) {
         val safeKey = key.trim()
@@ -150,6 +181,7 @@ object NotificationStore {
             .distinctBy { it.key }
             .take(MAX_NOTICES)
         synchronized(lock) {
+            recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)
             currentIndex = 0
