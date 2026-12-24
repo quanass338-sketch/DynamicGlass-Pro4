@@ -1,6 +1,7 @@
 package com.example.dynamicglass
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
@@ -11,7 +12,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 data class NoticeAction(
     val label: String,
     val pendingIntent: PendingIntent,
-    val requiresReply: Boolean = false
+    val requiresReply: Boolean = false,
+    val remoteInputs: List<RemoteInput> = emptyList()
 )
 
 data class NoticeItem(
