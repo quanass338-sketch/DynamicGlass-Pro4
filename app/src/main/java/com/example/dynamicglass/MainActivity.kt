@@ -68,6 +68,17 @@ class MainActivity : Activity() {
         updateStatusViews()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1002) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            Toast.makeText(this, if (granted) "通话状态识别已授权" else "未授权，通话动态岛功能不可用",
+                Toast.LENGTH_LONG).show()
+            if (granted) notifyServiceRefresh()
+            updateStatusViews()
+        }
+    }
+
     override fun onDestroy() {
         uiHandler.removeCallbacks(verifyStartRunnable)
         uiHandler.removeCallbacks(refreshStatusRunnable)
@@ -109,6 +120,7 @@ class MainActivity : Activity() {
         val noticeEnabled = isNotificationListenerEnabled()
         val noticeConnected = NotificationStore.isPermissionGranted
         val running = IslandService.isRunning && overlayGranted
+        val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val currentTheme = GlassTheme.getCurrent(this)
         val isBottom = prefs.getBoolean("bottom_position", false)
         val noticeText = when {
@@ -117,7 +129,7 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText"
+            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}"
             setTextColor(if (running && overlayGranted && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
@@ -161,6 +173,14 @@ class MainActivity : Activity() {
         })
         addFull(button("2. 开启通知和媒体读取权限") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        })
+        addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
+            if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
+                notifyServiceRefresh()
+            } else {
+                requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 1002)
+            }
         })
         addFull(button("启动灵动岛服务") {
             if (!Settings.canDrawOverlays(this)) {
