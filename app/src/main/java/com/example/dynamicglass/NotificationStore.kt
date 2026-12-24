@@ -90,11 +90,14 @@ object NotificationStore {
     fun addOrUpdate(item: NoticeItem) {
         val sanitized = sanitize(item) ?: return
         synchronized(lock) {
+            val selectedKey = items.getOrNull(currentIndex)?.key
             items.removeAll { it.key == sanitized.key }
             items.add(0, sanitized)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
-            currentIndex = 0
+            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: 0
+            clampIndexLocked()
         }
         notifyListeners()
     }
@@ -194,11 +197,13 @@ object NotificationStore {
             .sortedByDescending { it.timestamp }
             .take(MAX_NOTICES)
         synchronized(lock) {
+            val selectedKey = items.getOrNull(currentIndex)?.key
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)
             sortGroupedLocked()
-            currentIndex = 0
+            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: 0
             clampIndexLocked()
         }
         notifyListeners()
