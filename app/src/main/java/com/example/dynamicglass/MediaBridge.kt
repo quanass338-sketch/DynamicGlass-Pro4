@@ -322,6 +322,17 @@ object MediaBridge {
         }
     }
 
+    fun seekToPosition(positionMs: Long) {
+        runOnMain {
+            val c = controller ?: return@runOnMain
+            if (!canSeek) return@runOnMain
+            try {
+                val target = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs.coerceAtLeast(0L)
+                c.transportControls.seekTo(target)
+            } catch (e: Exception) { Log.w(TAG, "seekToPosition failed", e) }
+        }
+    }
+
     fun seekBy(deltaMs: Long) {
         runOnMain {
             val c = controller ?: return@runOnMain
