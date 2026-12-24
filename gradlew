@@ -58,7 +58,7 @@ if [ ! -f "${WRAPPER_JAR}" ] || grep -q 'DYNAMICGLASS_BOOTSTRAP' "${SCRIPT_DIR}/
         --gradle-distribution-sha256-sum "${DIST_SHA256}"
 fi
 
-if grep -q 'DYNAMICGLASS_BOOTSTRAP' "${SCRIPT_DIR}/gradlew"; then
+if [ ! -f "${WRAPPER_JAR}" ] || grep -q 'DYNAMICGLASS_BOOTSTRAP' "${SCRIPT_DIR}/gradlew"; then
     exec "${GRADLE_HOME}/bin/gradle" -p "${SCRIPT_DIR}" "$@"
 fi
 exec "${SCRIPT_DIR}/gradlew" "$@"
