@@ -12,41 +12,56 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 
 class NotificationAccessService : NotificationListenerService() {
+    private val lifecycleLock = Any()
+
     @Volatile
     private var listenerConnected = false
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        listenerConnected = true
-        NotificationStore.isPermissionGranted = true
+        synchronized(lifecycleLock) {
+            listenerConnected = true
+            NotificationStore.isPermissionGranted = true
+        }
         refreshMediaController()
         syncActiveNotifications()
     }
 
     override fun onListenerDisconnected() {
-        listenerConnected = false
-        NotificationStore.isPermissionGranted = false
-        NotificationStore.clearAll()
+        synchronized(lifecycleLock) {
+            listenerConnected = false
+            NotificationStore.isPermissionGranted = false
+            NotificationStore.clearAll()
+        }
         MediaBridge.attach(null)
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (!listenerConnected || sbn.packageName == packageName) return
-        processNotification(sbn)?.let { NotificationStore.addOrUpdate(it) }
+        if (sbn.packageName == packageName || !listenerConnected) return
+        val item = processNotification(sbn)
+        if (item != null) {
+            synchronized(lifecycleLock) {
+                if (listenerConnected) NotificationStore.addOrUpdate(item)
+            }
+        }
         refreshMediaController()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (!listenerConnected) return
-        NotificationStore.removeByKey(sbn.key)
+        synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            NotificationStore.removeByKey(sbn.key)
+        }
         refreshMediaController()
     }
 
     override fun onDestroy() {
-        listenerConnected = false
-        NotificationStore.isPermissionGranted = false
-        NotificationStore.clearAll()
+        synchronized(lifecycleLock) {
+            listenerConnected = false
+            NotificationStore.isPermissionGranted = false
+            NotificationStore.clearAll()
+        }
         MediaBridge.attach(null)
         super.onDestroy()
     }
@@ -62,7 +77,7 @@ class NotificationAccessService : NotificationListenerService() {
             val active = activeList.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
-            MediaBridge.attach(active)
+            if (listenerConnected) MediaBridge.attach(active)
         } catch (e: SecurityException) {
             if (!listenerConnected) return
             NotificationStore.isPermissionGranted = false
@@ -81,7 +96,9 @@ class NotificationAccessService : NotificationListenerService() {
                 ?.mapNotNull { processNotification(it) }
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
-            if (listenerConnected) NotificationStore.replaceAll(list)
+            synchronized(lifecycleLock) {
+                if (listenerConnected) NotificationStore.replaceAll(list)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Unable to synchronize active notifications", e)
         }
