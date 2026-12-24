@@ -113,7 +113,8 @@ class NotificationAccessService : NotificationListenerService() {
             isCall = isCall,
             timestamp = sbn.postTime,
             actions = actions,
-            appIcon = appIcon
+            appIcon = appIcon,
+            packageName = sbn.packageName
         )
     }
 
