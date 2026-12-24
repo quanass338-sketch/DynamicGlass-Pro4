@@ -940,11 +940,13 @@ class IslandView(context: Context) : View(context) {
         }
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, controlPaint)
         if (pressed) {
+            val previousColor = dividerPaint.color
+            val previousStrokeWidth = dividerPaint.strokeWidth
             dividerPaint.color = Color.argb(105, 255, 255, 255)
-            dividerPaint.style = Paint.Style.STROKE
             dividerPaint.strokeWidth = dp(0.8f)
             canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, dividerPaint)
-            dividerPaint.style = Paint.Style.STROKE
+            dividerPaint.color = previousColor
+            dividerPaint.strokeWidth = previousStrokeWidth
         }
         val paint = if (enabled) textPaint else secondaryPaint
         paint.textSize = dp(if (pressed) 13f else 12f)
