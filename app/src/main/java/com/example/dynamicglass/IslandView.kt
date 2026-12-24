@@ -53,6 +53,9 @@ class IslandView(context: Context) : View(context) {
     private var noticeDetailExpanded = false
     private var noticeDetailProgress = 0f
     private var noticeDetailAnimator: ValueAnimator? = null
+    private var noticePageAnimator: ValueAnimator? = null
+    private var noticePageProgress = 1f
+    private var noticePageDirection = 1f
     private var noticeDetailOffset = 0
     private var noticeDetailKey: String? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
@@ -224,6 +227,8 @@ class IslandView(context: Context) : View(context) {
         expansionAnimator = null
         noticeDetailAnimator?.cancel()
         noticeDetailAnimator = null
+        noticePageAnimator?.cancel()
+        noticePageAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -565,6 +570,14 @@ class IslandView(context: Context) : View(context) {
                 val maxOffset = (bodyLines.size - 2).coerceAtLeast(0)
                 noticeDetailOffset = noticeDetailOffset.coerceIn(0, maxOffset)
                 val visibleLines = bodyLines.drop(noticeDetailOffset).take(2)
+                val pageSave = canvas.save()
+                val pageProgress = noticePageProgress.coerceIn(0f, 1f)
+                val pageAlpha = (pageProgress * 255f).toInt().coerceIn(0, 255)
+                val pageShift = (1f - pageProgress) * noticePageDirection * dp(7f)
+                canvas.translate(0f, pageShift)
+                val pageLayer = canvas.saveLayerAlpha(
+                    0f, dp(88f), width.toFloat(), dp(124f), pageAlpha
+                )
                 visibleLines.forEachIndexed { index, line ->
                     canvas.drawText(line, textStart, dp(97f + index * 13f), secondaryPaint)
                 }
@@ -573,6 +586,8 @@ class IslandView(context: Context) : View(context) {
                     val page = "${noticeDetailOffset + 1}-${(noticeDetailOffset + visibleLines.size).coerceAtMost(bodyLines.size)}/${bodyLines.size} · 上下滑动"
                     canvas.drawText(fitText(page, textWidth, secondaryPaint), textStart, dp(120f), secondaryPaint)
                 }
+                canvas.restoreToCount(pageLayer)
+                canvas.restoreToCount(pageSave)
                 canvas.restoreToCount(detailSave)
             }
         }
@@ -768,11 +783,12 @@ class IslandView(context: Context) : View(context) {
                         val maxOffset = (lines.size - 2).coerceAtLeast(0)
                         val previousOffset = noticeDetailOffset
                         val pageStep = 2
-                        noticeDetailOffset = (previousOffset + if (dy < 0f) pageStep else -pageStep)
+                        val nextOffset = (previousOffset + if (dy < 0f) pageStep else -pageStep)
                             .coerceIn(0, maxOffset)
-                        if (noticeDetailOffset != previousOffset) {
+                        if (nextOffset != previousOffset) {
+                            noticeDetailOffset = nextOffset
+                            animateNoticePage(if (dy < 0f) 1f else -1f)
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            invalidate()
                         }
                     }
                     return true
@@ -956,8 +972,41 @@ class IslandView(context: Context) : View(context) {
             noticeDetailProgress <= 0f && noticeDetailAnimator?.isRunning != true) return
         noticeDetailExpanded = false
         noticeDetailOffset = 0
+        noticePageAnimator?.cancel()
+        noticePageAnimator = null
+        noticePageProgress = 1f
         noticeDetailKey = null
         animateNoticeDetail(0f)
+    }
+
+    private fun animateNoticePage(direction: Float) {
+        noticePageAnimator?.cancel()
+        noticePageDirection = direction
+        noticePageProgress = 0f
+        noticePageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 150L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                noticePageProgress = animator.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (noticePageAnimator === this@apply) {
+                        noticePageProgress = 1f
+                        noticePageAnimator = null
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (noticePageAnimator === this@apply) {
+                        noticePageAnimator = null
+                    }
+                }
+            })
+            start()
+        }
     }
 
     private fun animateNoticeDetail(target: Float) {
