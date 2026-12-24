@@ -155,20 +155,25 @@ object NotificationStore {
     fun removeByKey(key: String) {
         val safeKey = key.trim()
         if (safeKey.isEmpty()) return
-        val removed = synchronized(lock) {
+        val changed = synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
             val previousIndex = currentIndex
-            val flag = items.removeAll { it.key == safeKey }
-            if (flag) {
+            val removedFromQueue = items.removeAll { it.key == safeKey }
+            val clearedUndo = recentlyDismissed?.key == safeKey
+
+            if (clearedUndo) recentlyDismissed = null
+
+            if (removedFromQueue) {
                 // Preserve the selected notification by identity when another item is removed.
                 currentIndex = selectedKey?.let { selected ->
                     items.indexOfFirst { it.key == selected }.takeIf { it >= 0 }
                 } ?: previousIndex
                 clampIndexLocked()
             }
-            flag
+
+            removedFromQueue || clearedUndo
         }
-        if (removed) notifyListeners()
+        if (changed) notifyListeners()
     }
 
     fun clearAll() {
