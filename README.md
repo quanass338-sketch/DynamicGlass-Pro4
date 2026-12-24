@@ -22,9 +22,15 @@ Android 12–16 floating-island overlay with glass themes, multi-notification br
 
 ## Build
 
-Open the repository in Android Studio, sync Gradle, and build the app debug variant. The output APK is app/build/outputs/apk/debug/app-debug.apk.
+Use the checked-in launcher from the repository root:
 
-The GitHub Actions workflow builds the debug APK on pushes to pro-5.0-dev and main, and supports manual runs. The artifact is named DynamicGlass-debug-apk.
+```bash
+./gradlew assembleDebug
+```
+
+On Windows, use `gradlew.bat assembleDebug`. The first invocation bootstraps Gradle 8.13 from the official distribution, verifies its published SHA-256 checksum, and generates the standard Gradle Wrapper files (including `gradle-wrapper.jar`). Subsequent invocations use the generated standard wrapper. Run `./gradlew --version` once before opening the project in Android Studio so the wrapper JAR exists for IDE sync. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+The GitHub Actions workflow builds through `./gradlew` and uploads the artifact named `DynamicGlass-debug-apk`.
 
 ## First launch
 

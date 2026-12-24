@@ -39,8 +39,11 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build debug APK
-        run: gradle clean assembleDebug --stacktrace
+      - name: Generate standard Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.13 --distribution-type bin --gradle-distribution-sha256-sum ${sha256}
+
+      - name: Build debug APK with Wrapper
+        run: ./gradlew clean assembleDebug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
