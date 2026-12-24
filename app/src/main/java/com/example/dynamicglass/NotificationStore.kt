@@ -1,6 +1,7 @@
 package com.example.dynamicglass
 
 import android.app.PendingIntent
+import android.graphics.Bitmap
 import android.app.RemoteInput
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +25,8 @@ data class NoticeItem(
     val isCall: Boolean,
     val timestamp: Long,
     val otpCode: String? = OtpDetector.extract("$title $text"),
-    val actions: List<NoticeAction> = emptyList()
+    val actions: List<NoticeAction> = emptyList(),
+    val appIcon: Bitmap? = null
 ) {
     fun formattedTime(): String {
         return try {
