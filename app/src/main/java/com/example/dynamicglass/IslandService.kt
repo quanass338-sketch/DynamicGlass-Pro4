@@ -25,6 +25,13 @@ class IslandService : Service() {
     private var islandView: IslandView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isReceiverRegistered = false
+    private var isBatteryReceiverRegistered = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (context != null) BatteryStatusStore.update(context, intent)
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -67,6 +74,7 @@ class IslandService : Service() {
         keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
         registerScreenReceiver()
+        registerBatteryReceiver()
         val shown = showIsland()
         isRunning = shown
         if (!shown) {
@@ -114,6 +122,24 @@ class IslandService : Service() {
             params.gravity = targetGravity
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { Log.w(TAG, "updateViewLayout failed", e) }
+        }
+    }
+
+    private fun registerBatteryReceiver() {
+        if (isBatteryReceiverRegistered) return
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        try {
+            val sticky = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(batteryReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(batteryReceiver, filter)
+            }
+            BatteryStatusStore.update(this, sticky)
+            isBatteryReceiverRegistered = true
+        } catch (e: Exception) {
+            isBatteryReceiverRegistered = false
+            Log.w(TAG, "registerBatteryReceiver failed", e)
         }
     }
 
@@ -174,6 +200,11 @@ class IslandService : Service() {
     private fun cleanupResources() {
         isRunning = false
         QuickActionsHelper.unregisterTorchCallback(this, this)
+        if (isBatteryReceiverRegistered) {
+            try { unregisterReceiver(batteryReceiver) }
+            catch (e: Exception) { Log.w(TAG, "unregisterBatteryReceiver failed", e) }
+            isBatteryReceiverRegistered = false
+        }
         if (isReceiverRegistered) {
             try { unregisterReceiver(screenReceiver) }
             catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
