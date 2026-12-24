@@ -22,6 +22,7 @@ class NotificationAccessService : NotificationListenerService() {
 
     // Revision gate prevents an active-notification snapshot from overwriting live events.
     private val notificationSnapshotGate = NotificationSnapshotGate()
+    private val mediaRefreshGate = MediaRefreshGate()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -84,9 +85,9 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun refreshMediaController() {
-        val requestGeneration = synchronized(lifecycleLock) {
+        val requestState = synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            lifecycleGeneration
+            lifecycleGeneration to mediaRefreshGate.beginRefresh()
         }
         try {
             val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -97,13 +98,19 @@ class NotificationAccessService : NotificationListenerService() {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
             synchronized(lifecycleLock) {
-                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    mediaRefreshGate.isCurrent(requestState.second)
+                ) {
                     MediaBridge.attach(active)
                 }
             }
         } catch (e: SecurityException) {
             synchronized(lifecycleLock) {
-                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    mediaRefreshGate.isCurrent(requestState.second)
+                ) {
                     NotificationStore.isPermissionGranted = false
                     MediaBridge.attach(null)
                 }
