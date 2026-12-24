@@ -500,12 +500,32 @@ class IslandView(context: Context) : View(context) {
             val progress = if (MediaBridge.durationMs > 0L) {
                 (displayedPosition.toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
             } else 0f
-            controlPaint.alpha = 72
-            canvas.drawRoundRect(mediaProgressRect, dp(2f), dp(2f), controlPaint)
+            val progressCenterY = mediaProgressRect.centerY()
+            val trackHalfHeight = dp(if (isSeekingMedia) 1.5f else 1f)
+            val trackRect = RectF(
+                mediaProgressRect.left,
+                progressCenterY - trackHalfHeight,
+                mediaProgressRect.right,
+                progressCenterY + trackHalfHeight
+            )
+            controlPaint.alpha = if (isSeekingMedia) 112 else 72
+            canvas.drawRoundRect(trackRect, trackHalfHeight, trackHalfHeight, controlPaint)
             if (progress > 0f && mediaProgressRect.width() > 0f) {
                 val progressRight = mediaProgressRect.left + mediaProgressRect.width() * progress
-                canvas.drawRoundRect(mediaProgressRect.left, mediaProgressRect.top, progressRight,
-                    mediaProgressRect.bottom, dp(2f), dp(2f), accentPaint)
+                canvas.drawRoundRect(
+                    mediaProgressRect.left, progressCenterY - trackHalfHeight,
+                    progressRight, progressCenterY + trackHalfHeight,
+                    trackHalfHeight, trackHalfHeight, accentPaint
+                )
+            }
+            if (isSeekingMedia && mediaProgressRect.width() > 0f) {
+                // Fill and thumb share the exact preview fraction, so the thumb
+                // never trails behind the finger during a drag.
+                val thumbX = mediaProgressRect.left + mediaProgressRect.width() * progress
+                accentPaint.color = Color.WHITE
+                canvas.drawCircle(thumbX, progressCenterY, dp(4f), accentPaint)
+                accentPaint.color = GlassTheme.getCurrent(context).accentColor
+                canvas.drawCircle(thumbX, progressCenterY, dp(2f), accentPaint)
             }
             drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
             drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
