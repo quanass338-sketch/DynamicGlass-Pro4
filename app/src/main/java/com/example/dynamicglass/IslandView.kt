@@ -493,7 +493,13 @@ class IslandView(context: Context) : View(context) {
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
         canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), dp(20f), textPaint)
         secondaryPaint.textSize = dp(9.5f)
-        canvas.drawText(fitText(artist, mediaTextWidth, secondaryPaint), dp(50f), dp(32f), secondaryPaint)
+        val secondaryMediaText = if (isSeekingMedia && MediaBridge.durationMs > 0L) {
+            "${formatMediaTime(seekPreviewPositionMs)} / ${formatMediaTime(MediaBridge.durationMs)}"
+        } else {
+            artist
+        }
+        canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
+            dp(50f), dp(32f), secondaryPaint)
 
         if (!callDominant) {
             val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
@@ -1230,6 +1236,18 @@ class IslandView(context: Context) : View(context) {
             result = result.dropLast(1)
         }
         return if (result.isEmpty()) "" else "$result…"
+    }
+
+    private fun formatMediaTime(positionMs: Long): String {
+        val totalSeconds = positionMs.coerceAtLeast(0L) / 1_000L
+        val seconds = totalSeconds % 60L
+        val minutes = (totalSeconds / 60L) % 60L
+        val hours = totalSeconds / 3_600L
+        return if (hours > 0L) {
+            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60L, seconds)
+        }
     }
 
     private fun truncate(value: String, maxLength: Int): String =
