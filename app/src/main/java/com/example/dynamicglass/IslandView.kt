@@ -407,8 +407,10 @@ class IslandView(context: Context) : View(context) {
         )
         canvas.translate(noticeTransitionX, 0f)
         // Bottom row: one notification preview, not a separate rectangular card.
-        val notice = NotificationStore.getCurrent()
-        val count = NotificationStore.getCount()
+        // Read the selected item, total count and app-group position atomically.
+        val queue = NotificationStore.queueSnapshot()
+        val notice = queue.current
+        val count = queue.totalCount
         val battery = BatteryStatusStore.snapshot()
         if (TimerStore.state != TimerStore.State.IDLE) {
             val timerState = TimerStore.state
@@ -434,7 +436,7 @@ class IslandView(context: Context) : View(context) {
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         } else {
             val detailMode = noticeDetailExpanded && notice?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
-            val groupPosition = if (notice != null) NotificationStore.currentAppGroupPosition() else 0 to 0
+            val groupPosition = queue.groupPosition to queue.groupSize
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
                     ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
@@ -527,9 +529,9 @@ class IslandView(context: Context) : View(context) {
 
     private fun animateNoticeChange(forward: Boolean) {
         noticeTransitionAnimator?.cancel()
-        outgoingNotice = NotificationStore.getCurrent()
-        if (forward) NotificationStore.next() else NotificationStore.prev()
-        if (outgoingNotice == NotificationStore.getCurrent()) outgoingNotice = null
+        val (outgoing, incoming) = NotificationStore.moveSelection(forward)
+        outgoingNotice = outgoing
+        if (outgoing?.key == incoming?.key) outgoingNotice = null
         noticeDetailOffset = 0
         val direction = if (forward) 1f else -1f
         noticeTransitionProgress = 0f
