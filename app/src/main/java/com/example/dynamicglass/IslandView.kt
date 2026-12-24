@@ -556,7 +556,7 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
             canvas.restoreToCount(compactSave)
 
-            if (notice != null && detailProgress > 0f) {
+            if (notice != null && detailProgress > 0f && notice.key == noticeDetailKey) {
                 val detailSave = canvas.saveLayerAlpha(
                     0f, dp(43f), width.toFloat(), height.toFloat(),
                     (detailProgress * 255f).toInt().coerceIn(0, 255)
@@ -975,7 +975,8 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator?.cancel()
         noticePageAnimator = null
         noticePageProgress = 1f
-        noticeDetailKey = null
+        // Keep the closing detail bound to its original key until the collapse
+        // animation ends. A newly selected notification must not inherit it.
         animateNoticeDetail(0f)
     }
 
@@ -1026,6 +1027,23 @@ class IslandView(context: Context) : View(context) {
                 requestLayout()
                 invalidate()
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (noticeDetailAnimator === this@apply) {
+                        if (destination == 0f && !noticeDetailExpanded) {
+                            noticeDetailKey = null
+                        }
+                        noticeDetailAnimator = null
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (noticeDetailAnimator === this@apply) {
+                        noticeDetailAnimator = null
+                    }
+                }
+            })
             start()
         }
     }
