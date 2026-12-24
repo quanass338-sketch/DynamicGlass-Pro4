@@ -17,8 +17,11 @@ class NotificationAccessService : NotificationListenerService() {
     @Volatile
     private var listenerConnected = false
 
-    // Invalidates media-session queries that began during an earlier listener lifecycle.
+    // Invalidates asynchronous reads that began during an earlier listener lifecycle.
     private var lifecycleGeneration = 0L
+
+    // Invalidates an active-notification snapshot if a live notification event arrives.
+    private var notificationRevision = 0L
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -46,6 +49,7 @@ class NotificationAccessService : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
+            notificationRevision++
             lifecycleGeneration
         }
         val item = processNotification(sbn)
@@ -62,6 +66,7 @@ class NotificationAccessService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         synchronized(lifecycleLock) {
             if (!listenerConnected) return
+            notificationRevision++
             NotificationStore.removeByKey(sbn.key)
         }
         refreshMediaController()
@@ -110,9 +115,9 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun syncActiveNotifications() {
-        val requestGeneration = synchronized(lifecycleLock) {
+        val requestState = synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            lifecycleGeneration
+            lifecycleGeneration to notificationRevision
         }
         try {
             val list = activeNotifications
@@ -121,7 +126,10 @@ class NotificationAccessService : NotificationListenerService() {
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
             synchronized(lifecycleLock) {
-                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    notificationRevision == requestState.second
+                ) {
                     NotificationStore.replaceAll(list)
                 }
             }
