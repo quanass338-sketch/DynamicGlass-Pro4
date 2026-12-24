@@ -43,11 +43,17 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName || !listenerConnected) return
+        if (sbn.packageName == packageName) return
+        val requestGeneration = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            lifecycleGeneration
+        }
         val item = processNotification(sbn)
         if (item != null) {
             synchronized(lifecycleLock) {
-                if (listenerConnected) NotificationStore.addOrUpdate(item)
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    NotificationStore.addOrUpdate(item)
+                }
             }
         }
         refreshMediaController()
@@ -104,7 +110,10 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun syncActiveNotifications() {
-        if (!listenerConnected) return
+        val requestGeneration = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            lifecycleGeneration
+        }
         try {
             val list = activeNotifications
                 ?.filter { it.packageName != packageName }
@@ -112,7 +121,9 @@ class NotificationAccessService : NotificationListenerService() {
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
             synchronized(lifecycleLock) {
-                if (listenerConnected) NotificationStore.replaceAll(list)
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    NotificationStore.replaceAll(list)
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Unable to synchronize active notifications", e)
