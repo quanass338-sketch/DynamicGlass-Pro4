@@ -1,6 +1,8 @@
 package com.example.dynamicglass
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -11,6 +13,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -67,11 +70,12 @@ class IslandView(context: Context) : View(context) {
     private val prevMediaRect = RectF()
     private val playMediaRect = RectF()
     private val nextMediaRect = RectF()
+    private val otpRect = RectF()
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, NOTICE_PREV, NOTICE_NEXT
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -162,6 +166,7 @@ class IslandView(context: Context) : View(context) {
         prevMediaRect.set(playMediaRect.left - dp(5f) - buttonSize, top,
             playMediaRect.left - dp(5f), top + buttonSize)
 
+        otpRect.set(dp(14f), dp(48f), dp(132f), dp(72f))
         val noticeButtonSize = dp(22f)
         val noticeTop = dp(48f)
         nextNoticeRect.set(w - dp(12f) - noticeButtonSize, noticeTop,
@@ -197,6 +202,7 @@ class IslandView(context: Context) : View(context) {
         val battery = BatteryStatusStore.snapshot()
         val label = when {
             hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
+            notice?.otpCode != null -> "验证码 · ${notice.otpCode}"
             notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
             battery != null && battery.charging -> "充电中 · ${battery.levelPercent}%"
             battery != null -> "电量 ${battery.levelPercent}%"
@@ -259,16 +265,27 @@ class IslandView(context: Context) : View(context) {
         val notice = NotificationStore.getCurrent()
         val count = NotificationStore.getCount()
         val battery = BatteryStatusStore.snapshot()
-        val noticeLabel = if (notice == null) {
-            battery?.detailLabel()
-                ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
+        if (notice?.otpCode != null) {
+            controlPaint.alpha = 62
+            canvas.drawRoundRect(otpRect, dp(12f), dp(12f), controlPaint)
+            textPaint.textSize = dp(12f)
+            canvas.drawText(notice.otpCode, otpRect.left + dp(10f),
+                otpRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+            secondaryPaint.textSize = dp(9f)
+            canvas.drawText("复制", otpRect.right - dp(31f),
+                otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         } else {
-            "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
+            val noticeLabel = if (notice == null) {
+                battery?.detailLabel()
+                    ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
+            } else {
+                "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
+            }
+            secondaryPaint.textSize = dp(10f)
+            val controlsWidth = if (count > 1) dp(58f) else dp(8f)
+            val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
+            canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
-        secondaryPaint.textSize = dp(10f)
-        val controlsWidth = if (count > 1) dp(58f) else dp(8f)
-        val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
-        canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
 
         if (count > 1) {
             drawControl(canvas, prevNoticeRect, "‹", true)
@@ -297,6 +314,7 @@ class IslandView(context: Context) : View(context) {
             prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
+            otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_NEXT
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
@@ -353,6 +371,14 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.MEDIA_NEXT -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToNext()
+                    }
+                    TouchTarget.OTP_COPY -> {
+                        val code = NotificationStore.getCurrent()?.otpCode
+                        if (!code.isNullOrBlank()) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("验证码", code))
+                            Toast.makeText(context, "验证码已复制", Toast.LENGTH_SHORT).show()
+                        }
                     }
                     TouchTarget.NOTICE_PREV -> NotificationStore.prev()
                     TouchTarget.NOTICE_NEXT -> NotificationStore.next()
