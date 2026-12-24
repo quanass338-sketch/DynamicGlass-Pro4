@@ -134,7 +134,7 @@ class IslandView(context: Context) : View(context) {
     private var seekControllerIdentity: Any? = null
     private var seekTrackIdentity = ""
     private var hasDispatchedMediaSeek = false
-    private var lastSeekDispatchAtMs = 0L
+    private val mediaSeekThrottle = MediaSeekThrottle()
     private var transitionIncomingKey: String? = null
 
     private val stateUpdateListener: () -> Unit = {
@@ -810,6 +810,7 @@ class IslandView(context: Context) : View(context) {
         hasDispatchedMediaSeek = false
         seekControllerIdentity = null
         seekTrackIdentity = ""
+        mediaSeekThrottle.reset()
         pressedTarget = TouchTarget.NONE
         invalidate()
     }
@@ -821,10 +822,10 @@ class IslandView(context: Context) : View(context) {
         val fraction = ((x - mediaProgressRect.left) / span).coerceIn(0f, 1f)
         seekPreviewPositionMs = (duration.toDouble() * fraction.toDouble()).toLong()
         invalidate()
-        if (dispatch) {
+        if (dispatch && isSeekSessionCurrent() &&
+            MediaBridge.controller != null && MediaBridge.canSeek) {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastSeekDispatchAtMs >= 120L) {
-                lastSeekDispatchAtMs = now
+            if (mediaSeekThrottle.shouldDispatch(now)) {
                 MediaBridge.seekToPosition(seekPreviewPositionMs)
                 hasDispatchedMediaSeek = true
             }
@@ -843,7 +844,7 @@ class IslandView(context: Context) : View(context) {
                     seekControllerIdentity = MediaBridge.controller
                     seekTrackIdentity = currentMediaTrackIdentity()
                     hasDispatchedMediaSeek = false
-                    lastSeekDispatchAtMs = 0L
+                    mediaSeekThrottle.reset()
                     updateMediaSeekPreview(event.x, dispatch = false)
                 }
                 return true
