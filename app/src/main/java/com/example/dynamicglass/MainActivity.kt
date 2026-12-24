@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TimerStore.initialize(this)
         buildScreenOnce()
         updateStatusViews()
         if (Build.VERSION.SDK_INT >= 33 &&
