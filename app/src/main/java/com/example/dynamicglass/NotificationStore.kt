@@ -14,7 +14,7 @@ data class NoticeItem(
     val text: String,
     val isCall: Boolean,
     val timestamp: Long,
-    val otpCode: String? = OtpDetector.extract(\"$title $text\")
+    val otpCode: String? = OtpDetector.extract("$title $text")
 ) {
     fun formattedTime(): String {
         return try {
@@ -70,7 +70,7 @@ object NotificationStore {
         val safeTitle = item.title.replace("\n", " ").replace("\r", " ").trim().take(120)
         val safeText = item.text.replace("\n", " ").replace("\r", " ").trim().take(240)
         val safeApp = item.appName.replace("\n", " ").replace("\r", " ").trim().take(40)
-        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract(\"$safeTitle $safeText\"))
+        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract("$safeTitle $safeText"))
     }
 
     fun addOrUpdate(item: NoticeItem) {
