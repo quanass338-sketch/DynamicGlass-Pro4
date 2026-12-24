@@ -340,7 +340,7 @@ class IslandView(context: Context) : View(context) {
         if (actions.isNotEmpty()) {
             drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
             drawAction(canvas, secondActionRect, actions.getOrNull(1)?.label)
-        } else if (count > 1) {
+        } else if (count > 1 && !NotificationStore.hasUndo()) {
             drawControl(canvas, prevNoticeRect, "‹", true)
             drawControl(canvas, nextNoticeRect, "›", true)
             textPaint.textSize = dp(8f)
