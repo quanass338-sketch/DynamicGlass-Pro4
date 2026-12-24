@@ -167,6 +167,7 @@ object MediaBridge {
 
     private fun updateFromMetadata(metadata: MediaMetadata?) {
         if (metadata == null) {
+            pendingSeek.clear()
             title = "未在播放"
             artist = ""
             durationMs = 0L
