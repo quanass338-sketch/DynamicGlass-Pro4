@@ -85,6 +85,8 @@ class IslandView(context: Context) : View(context) {
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
     private val undoRect = RectF()
+    private val timerToggleRect = RectF()
+    private val timerResetRect = RectF()
     private val mediaProgressRect = RectF()
     private val mediaProgressHitRect = RectF()
     private val albumArtRect = RectF()
@@ -92,7 +94,7 @@ class IslandView(context: Context) : View(context) {
     private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -143,6 +145,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
         BatteryStatusStore.addListener(stateUpdateListener)
+        TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
@@ -152,6 +155,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
+        TimerStore.removeListener(stateUpdateListener)
         CallStateStore.removeListener(callStateListener)
         handler.removeCallbacks(animRunnable)
         super.onDetachedFromWindow()
@@ -221,6 +225,8 @@ class IslandView(context: Context) : View(context) {
         firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
             secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
         undoRect.set(w - dp(66f), dp(48f), w - dp(12f), dp(70f))
+        timerToggleRect.set(w - dp(68f), dp(49f), w - dp(12f), dp(72f))
+        timerResetRect.set(w - dp(126f), dp(49f), w - dp(74f), dp(72f))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
         mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
         mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
@@ -253,6 +259,7 @@ class IslandView(context: Context) : View(context) {
         val battery = BatteryStatusStore.snapshot()
         val label = when {
             CallStateStore.state != CallStateStore.State.IDLE -> CallStateStore.displayLabel()
+            TimerStore.state != TimerStore.State.IDLE -> "计时 " + TimerStore.formattedRemaining()
             hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
             notice?.otpCode != null -> "验证码 · ${notice.otpCode}"
             notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
@@ -348,7 +355,20 @@ class IslandView(context: Context) : View(context) {
         val notice = NotificationStore.getCurrent()
         val count = NotificationStore.getCount()
         val battery = BatteryStatusStore.snapshot()
-        if (notice?.otpCode != null) {
+        if (TimerStore.state != TimerStore.State.IDLE) {
+            val timerState = TimerStore.state
+            val timerLabel = when (timerState) {
+                TimerStore.State.RUNNING -> "倒计时  " + TimerStore.formattedRemaining()
+                TimerStore.State.PAUSED -> "已暂停  " + TimerStore.formattedRemaining()
+                TimerStore.State.FINISHED -> "计时结束"
+                TimerStore.State.IDLE -> ""
+            }
+            secondaryPaint.textSize = dp(11f)
+            canvas.drawText(fitText(timerLabel, (timerResetRect.left - dp(20f)).coerceAtLeast(0f), secondaryPaint),
+                dp(14f), dp(64f), secondaryPaint)
+            drawAction(canvas, timerResetRect, "结束")
+            drawAction(canvas, timerToggleRect, if (timerState == TimerStore.State.RUNNING) "暂停" else if (timerState == TimerStore.State.PAUSED) "继续" else "关闭")
+        } else if (notice?.otpCode != null) {
             controlPaint.alpha = 62
             canvas.drawRoundRect(otpRect, dp(12f), dp(12f), controlPaint)
             textPaint.textSize = dp(12f)
@@ -422,6 +442,8 @@ class IslandView(context: Context) : View(context) {
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
             mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek && MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
+            TimerStore.state != TimerStore.State.IDLE && timerResetRect.contains(x, y) -> TouchTarget.TIMER_RESET
+            TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
@@ -521,6 +543,14 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.ACTION_ONE -> executeNoticeAction(0)
                     TouchTarget.ACTION_TWO -> executeNoticeAction(1)
                     TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()
+                    TouchTarget.TIMER_TOGGLE -> {
+                        if (TimerStore.state == TimerStore.State.FINISHED) TimerStore.reset() else TimerStore.toggle()
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                    TouchTarget.TIMER_RESET -> {
+                        TimerStore.reset()
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
                     TouchTarget.NONE -> Unit
                 }
                 invalidate()
