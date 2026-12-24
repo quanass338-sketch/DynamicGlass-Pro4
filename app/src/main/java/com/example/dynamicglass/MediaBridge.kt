@@ -368,9 +368,9 @@ object MediaBridge {
                 notifyListenersNow()
                 c.transportControls.seekTo(target)
             } catch (e: Exception) {
-                pendingSeek.clear()
-                positionMs = previousPosition
-                lastPositionUpdateTime = previousUpdateTime
+                val rollback = pendingSeek.cancel(previousPosition, previousUpdateTime)
+                positionMs = rollback.positionMs
+                lastPositionUpdateTime = rollback.updateTimeMs
                 notifyListenersNow()
                 Log.w(TAG, "seekToPosition failed", e)
             }
