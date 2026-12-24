@@ -178,9 +178,15 @@ object MediaBridge {
         }
         val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val rawArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        title = rawTitle.ifBlank { "未知曲目" }
+        val nextTitle = rawTitle.ifBlank { "未知曲目" }
+        val nextDuration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
+        if (title != nextTitle || artist != rawArtist || durationMs != nextDuration) {
+            // A pending seek belongs to the previous track, never carry it forward.
+            pendingSeek.clear()
+        }
+        title = nextTitle
         artist = rawArtist
-        durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
+        durationMs = nextDuration
         val rawArt = try {
             metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
