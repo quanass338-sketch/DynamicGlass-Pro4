@@ -21,6 +21,8 @@ object MediaBridge {
     private val dispatchGate = MediaDispatchGate()
 
     @Volatile private var currentGeneration = 0L
+    private var pendingSeekPositionMs: Long? = null
+    private var pendingSeekIssuedAtMs = 0L
     private var activeCallback: MediaController.Callback? = null
     private var callbackRegistered = false
     private var lastRawArtRef: WeakReference<Bitmap>? = null
@@ -189,10 +191,28 @@ object MediaBridge {
     private fun updatePlaybackState(state: PlaybackState?) {
         val code = state?.state ?: PlaybackState.STATE_NONE
         playbackStateCode = code
-        positionMs = (state?.position ?: 0L).coerceAtLeast(0L)
-        lastPositionUpdateTime = (state?.lastPositionUpdateTime ?: SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val now = SystemClock.elapsedRealtime()
+        val incomingPosition = (state?.position ?: 0L).coerceAtLeast(0L)
+        val incomingUpdateTime = (state?.lastPositionUpdateTime ?: now).coerceAtLeast(0L)
         val rawSpeed = state?.playbackSpeed ?: 0f
         playbackSpeed = if (rawSpeed.isFinite() && rawSpeed >= 0f) rawSpeed else 0f
+        val pendingTarget = pendingSeekPositionMs
+        val pendingAge = now - pendingSeekIssuedAtMs
+        if (pendingTarget != null && pendingAge in 0L..1800L) {
+            // MediaSession may publish a pre-seek snapshot after seekTo() was sent.
+            // Keep the optimistic target until a fresh state can reasonably catch up.
+            val elapsedSinceSeek = pendingAge.coerceAtLeast(0L)
+            val advance = if (code == PlaybackState.STATE_PLAYING && playbackSpeed > 0f) {
+                (elapsedSinceSeek.toDouble() * playbackSpeed.toDouble()).toLong()
+            } else 0L
+            positionMs = safeAdd(pendingTarget, advance)
+            lastPositionUpdateTime = now
+        } else {
+            pendingSeekPositionMs = null
+            pendingSeekIssuedAtMs = 0L
+            positionMs = incomingPosition
+            lastPositionUpdateTime = incomingUpdateTime
+        }
         val actions = state?.actions ?: 0L
         hasActiveSession = controller != null
         canSeek = (actions and PlaybackState.ACTION_SEEK_TO) != 0L
@@ -296,6 +316,8 @@ object MediaBridge {
         playbackStateCode = PlaybackState.STATE_NONE
         durationMs = 0L
         positionMs = 0L
+        pendingSeekPositionMs = null
+        pendingSeekIssuedAtMs = 0L
         lastPositionUpdateTime = 0L
         playbackSpeed = 0f
         hasActiveSession = false
@@ -339,8 +361,18 @@ object MediaBridge {
             if (!canSeek) return@runOnMain
             try {
                 val target = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs.coerceAtLeast(0L)
+                val now = SystemClock.elapsedRealtime()
+                pendingSeekPositionMs = target
+                pendingSeekIssuedAtMs = now
+                positionMs = target
+                lastPositionUpdateTime = now
+                notifyListenersNow()
                 c.transportControls.seekTo(target)
-            } catch (e: Exception) { Log.w(TAG, "seekToPosition failed", e) }
+            } catch (e: Exception) {
+                pendingSeekPositionMs = null
+                pendingSeekIssuedAtMs = 0L
+                Log.w(TAG, "seekToPosition failed", e)
+            }
         }
     }
 
