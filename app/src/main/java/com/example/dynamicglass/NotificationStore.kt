@@ -173,11 +173,13 @@ object NotificationStore {
 
     fun clearAll() {
         val changed = synchronized(lock) {
-            if (items.isNotEmpty()) {
-                items.clear()
-                currentIndex = 0
-                true
-            } else false
+            val hadState = items.isNotEmpty() || recentlyDismissed != null
+
+            items.clear()
+            recentlyDismissed = null
+            currentIndex = 0
+
+            hadState
         }
         if (changed) notifyListeners()
     }
