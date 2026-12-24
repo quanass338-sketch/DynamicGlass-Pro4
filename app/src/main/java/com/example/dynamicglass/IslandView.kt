@@ -332,16 +332,22 @@ class IslandView(context: Context) : View(context) {
             (radius - dp(1.35f)).coerceAtLeast(0f), innerRimPaint)
 
         accentPaint.color = theme.accentColor
-        // Cross-fade content while the capsule bounds animate, keeping both
-        // visual states clipped to the same black pill silhouette.
-        if (expansionProgress < 1f) {
-            val save = canvas.saveLayerAlpha(capsuleRect, (255f * (1f - expansionProgress)).toInt())
+        // Ease content opacity independently from the capsule's size animation.
+        // This keeps labels and controls from appearing abruptly during morphing.
+        val rawProgress = expansionProgress.coerceIn(0f, 1f)
+        val contentProgress = rawProgress * rawProgress * (3f - 2f * rawProgress)
+        val collapsedAlpha = (255f * (1f - contentProgress)).toInt().coerceIn(0, 255)
+        val expandedAlpha = (255f * contentProgress).toInt().coerceIn(0, 255)
+
+        // Both visual states stay clipped to the same black capsule silhouette.
+        if (collapsedAlpha > 0) {
+            val save = canvas.saveLayerAlpha(capsuleRect, collapsedAlpha)
             canvas.clipRect(capsuleRect)
             drawCollapsed(canvas)
             canvas.restoreToCount(save)
         }
-        if (expansionProgress > 0f) {
-            val save = canvas.saveLayerAlpha(capsuleRect, (255f * expansionProgress).toInt())
+        if (expandedAlpha > 0) {
+            val save = canvas.saveLayerAlpha(capsuleRect, expandedAlpha)
             canvas.clipRect(capsuleRect)
             drawExpanded(canvas)
             canvas.restoreToCount(save)
