@@ -128,6 +128,9 @@ class IslandView(context: Context) : View(context) {
     }
 
     private var pressedTarget = TouchTarget.NONE
+    private var isSeekingMedia = false
+    private var seekPreviewPositionMs = 0L
+    private var lastSeekDispatchAtMs = 0L
     private var transitionIncomingKey: String? = null
 
     private val stateUpdateListener: () -> Unit = {
@@ -482,8 +485,9 @@ class IslandView(context: Context) : View(context) {
         canvas.drawText(fitText(artist, mediaTextWidth, secondaryPaint), dp(50f), dp(32f), secondaryPaint)
 
         if (!callDominant) {
+            val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
             val progress = if (MediaBridge.durationMs > 0L) {
-                (MediaBridge.getCurrentPositionMs().toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
+                (displayedPosition.toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
             } else 0f
             controlPaint.alpha = 72
             canvas.drawRoundRect(mediaProgressRect, dp(2f), dp(2f), controlPaint)
@@ -785,19 +789,59 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun updateMediaSeekPreview(x: Float, dispatch: Boolean) {
+        val duration = MediaBridge.durationMs
+        val span = mediaProgressRect.width()
+        if (duration <= 0L || span <= 0f) return
+        val fraction = ((x - mediaProgressRect.left) / span).coerceIn(0f, 1f)
+        seekPreviewPositionMs = (duration.toDouble() * fraction.toDouble()).toLong()
+        invalidate()
+        if (dispatch) {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastSeekDispatchAtMs >= 120L) {
+                lastSeekDispatchAtMs = now
+                MediaBridge.seekToPosition(seekPreviewPositionMs)
+            }
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
                 pressedTarget = hitTest(event.x, event.y)
+                if (pressedTarget == TouchTarget.MEDIA_SEEK) {
+                    isSeekingMedia = true
+                    lastSeekDispatchAtMs = 0L
+                    updateMediaSeekPreview(event.x, dispatch = false)
+                }
                 return true
             }
+            MotionEvent.ACTION_MOVE -> {
+                if (isSeekingMedia) {
+                    updateMediaSeekPreview(event.x, dispatch = true)
+                    return true
+                }
+            }
             MotionEvent.ACTION_CANCEL -> {
+                if (isSeekingMedia) {
+                    isSeekingMedia = false
+                    invalidate()
+                }
                 pressedTarget = TouchTarget.NONE
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (isSeekingMedia) {
+                    updateMediaSeekPreview(event.x, dispatch = false)
+                    MediaBridge.seekToPosition(seekPreviewPositionMs)
+                    isSeekingMedia = false
+                    pressedTarget = TouchTarget.NONE
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    invalidate()
+                    return true
+                }
                 val target = pressedTarget
                 pressedTarget = TouchTarget.NONE
                 val dx = event.x - downX
@@ -873,14 +917,6 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.MEDIA_NEXT -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToNext()
-                    }
-                    TouchTarget.MEDIA_SEEK -> {
-                        val span = mediaProgressRect.width()
-                        if (span > 0f) {
-                            val fraction = ((event.x - mediaProgressRect.left) / span).coerceIn(0f, 1f)
-                            MediaBridge.seekToPosition((MediaBridge.durationMs * fraction).toLong())
-                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        }
                     }
                     TouchTarget.OTP_COPY -> {
                         val code = NotificationStore.getCurrent()?.otpCode
