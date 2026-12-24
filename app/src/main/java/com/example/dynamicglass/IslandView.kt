@@ -636,15 +636,25 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun animateNoticeChange(forward: Boolean) {
-        noticeTransitionAnimator?.cancel()
+        // Detach the previous animator before cancelling it. Its end/cancel
+        // callbacks must never reset the state of the transition that follows.
+        val previousAnimator = noticeTransitionAnimator
+        noticeTransitionAnimator = null
+        previousAnimator?.cancel()
+        outgoingNotice = null
+        transitionIncomingKey = null
+        noticeTransitionProgress = 1f
+        noticeTransitionX = 0f
+
         val (outgoing, incoming) = NotificationStore.moveSelection(forward)
+        exitNoticeDetail()
+        if (outgoing?.key == incoming?.key) {
+            invalidate()
+            return
+        }
+
         outgoingNotice = outgoing
         transitionIncomingKey = incoming?.key
-        if (outgoing?.key == incoming?.key) {
-            outgoingNotice = null
-            transitionIncomingKey = null
-        }
-        exitNoticeDetail()
         val direction = if (forward) 1f else -1f
         noticeTransitionProgress = 0f
         noticeTransitionX = direction * dp(18f)
@@ -652,18 +662,27 @@ class IslandView(context: Context) : View(context) {
             duration = 220L
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
-                noticeTransitionProgress = animator.animatedValue as Float
-                noticeTransitionX = direction * dp(18f) * (1f - noticeTransitionProgress)
-                invalidate()
+                if (noticeTransitionAnimator === this@apply) {
+                    noticeTransitionProgress = animator.animatedValue as Float
+                    noticeTransitionX = direction * dp(18f) * (1f - noticeTransitionProgress)
+                    invalidate()
+                }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     if (noticeTransitionAnimator === this@apply) {
+                        noticeTransitionAnimator = null
                         outgoingNotice = null
                         transitionIncomingKey = null
                         noticeTransitionProgress = 1f
                         noticeTransitionX = 0f
                         invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (noticeTransitionAnimator === this@apply) {
+                        noticeTransitionAnimator = null
                     }
                 }
             })
