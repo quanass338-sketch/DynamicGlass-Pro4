@@ -49,6 +49,8 @@ class IslandView(context: Context) : View(context) {
     private var noticeTransitionProgress = 1f
     private var outgoingNotice: NoticeItem? = null
     private var noticeDetailExpanded = false
+    private var noticeDetailProgress = 0f
+    private var noticeDetailAnimator: ValueAnimator? = null
     private var noticeDetailOffset = 0
     private var noticeDetailKey: String? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
@@ -218,6 +220,8 @@ class IslandView(context: Context) : View(context) {
         noticeTransitionProgress = 1f
         expansionAnimator?.cancel()
         expansionAnimator = null
+        noticeDetailAnimator?.cancel()
+        noticeDetailAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -254,7 +258,7 @@ class IslandView(context: Context) : View(context) {
         val expandedWidthDp = (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
         val compactHeightDp = 38f
-        val expandedHeightDp = if (detailMode) 124f else 82f
+        val expandedHeightDp = 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
@@ -290,8 +294,8 @@ class IslandView(context: Context) : View(context) {
 
         otpRect.set(dp(14f), dp(48f), dp(132f), dp(72f))
         val noticeButtonSize = dp(22f)
-        val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
-        val noticeTop = if (detailMode) dp(78f) else dp(48f)
+        val detailProgress = noticeDetailProgress.coerceIn(0f, 1f)
+        val noticeTop = dp(48f + 30f * detailProgress)
         nextNoticeRect.set(w - dp(12f) - noticeButtonSize, noticeTop,
             w - dp(12f), noticeTop + noticeButtonSize)
         prevNoticeRect.set(nextNoticeRect.left - dp(4f) - noticeButtonSize, noticeTop,
@@ -316,10 +320,11 @@ class IslandView(context: Context) : View(context) {
         undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
-        appIconRect.set(dp(14f), if (detailMode) dp(78f) else dp(54f), dp(28f), if (detailMode) dp(92f) else dp(68f))
+        val iconTop = dp(54f + 24f * detailProgress)
+        appIconRect.set(dp(14f), iconTop, dp(28f), iconTop + dp(14f))
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
-        noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, if (detailMode) dp(122f) else dp(73f))
+        noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, dp(73f + 49f * detailProgress))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
         mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
         mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
@@ -513,6 +518,7 @@ class IslandView(context: Context) : View(context) {
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         } else {
             val detailMode = noticeDetailExpanded && notice?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
+            val detailProgress = if (notice != null) noticeDetailProgress.coerceIn(0f, 1f) else 0f
             val groupPosition = queue.groupPosition to queue.groupSize
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
@@ -537,7 +543,19 @@ class IslandView(context: Context) : View(context) {
             val controlsWidth = notificationControlsWidth(notice, count)
             val textStart = if (notice != null) dp(36f) else dp(14f)
             val textWidth = (width - textStart - controlsWidth - dp(8f)).coerceAtLeast(0f)
-            if (detailMode && notice != null) {
+            val compactSave = canvas.saveLayerAlpha(
+                0f, dp(43f), width.toFloat(), height.toFloat(),
+                ((1f - detailProgress) * 255f).toInt().coerceIn(0, 255)
+            )
+            val noticeText = fitText(noticeLabel, textWidth, secondaryPaint)
+            canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
+            canvas.restoreToCount(compactSave)
+
+            if (notice != null && detailProgress > 0f) {
+                val detailSave = canvas.saveLayerAlpha(
+                    0f, dp(43f), width.toFloat(), height.toFloat(),
+                    (detailProgress * 255f).toInt().coerceIn(0, 255)
+                )
                 secondaryPaint.textSize = dp(9f)
                 canvas.drawText(fitText("${notice.appName} · ${notice.formattedTime()}", textWidth, secondaryPaint), textStart, dp(61f), secondaryPaint)
                 textPaint.textSize = dp(10.5f)
@@ -555,9 +573,7 @@ class IslandView(context: Context) : View(context) {
                     val page = "${noticeDetailOffset + 1}-${(noticeDetailOffset + visibleLines.size).coerceAtMost(bodyLines.size)}/${bodyLines.size} · 上下滑动"
                     canvas.drawText(fitText(page, textWidth, secondaryPaint), textStart, dp(120f), secondaryPaint)
                 }
-            } else {
-                val noticeText = fitText(noticeLabel, textWidth, secondaryPaint)
-                canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
+                canvas.restoreToCount(detailSave)
             }
         }
 
@@ -836,7 +852,7 @@ class IslandView(context: Context) : View(context) {
                                 noticeDetailExpanded = true
                                 noticeDetailKey = currentNotice.key
                                 noticeDetailOffset = 0
-                                requestLayout()
+                                animateNoticeDetail(1f)
                             }
                         }
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -936,12 +952,33 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun exitNoticeDetail() {
-        if (!noticeDetailExpanded && noticeDetailOffset == 0 && noticeDetailKey == null) return
+        if (!noticeDetailExpanded && noticeDetailOffset == 0 && noticeDetailKey == null &&
+            noticeDetailProgress <= 0f && noticeDetailAnimator?.isRunning != true) return
         noticeDetailExpanded = false
         noticeDetailOffset = 0
         noticeDetailKey = null
-        requestLayout()
-        invalidate()
+        animateNoticeDetail(0f)
+    }
+
+    private fun animateNoticeDetail(target: Float) {
+        noticeDetailAnimator?.cancel()
+        val destination = target.coerceIn(0f, 1f)
+        if (abs(noticeDetailProgress - destination) < 0.001f) {
+            noticeDetailProgress = destination
+            requestLayout()
+            invalidate()
+            return
+        }
+        noticeDetailAnimator = ValueAnimator.ofFloat(noticeDetailProgress, destination).apply {
+            duration = 220L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                noticeDetailProgress = animator.animatedValue as Float
+                requestLayout()
+                invalidate()
+            }
+            start()
+        }
     }
 
     private fun noticeBodyTextWidth(): Float {
