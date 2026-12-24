@@ -185,7 +185,7 @@ object TimerStore {
     /** Called by the manifest receiver when the scheduled deadline is reached. */
     @Synchronized
     fun onAlarm(context: Context) {
-        initializeContextOnly(context)
+        if (appContext == null) initialize(context) else initializeContextOnly(context)
         if (state != State.RUNNING) return
         val remaining = (deadlineWall - System.currentTimeMillis()).coerceAtLeast(0L)
         if (remaining > 0L) {
