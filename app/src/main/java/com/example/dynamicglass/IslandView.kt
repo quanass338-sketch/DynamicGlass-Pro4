@@ -390,7 +390,8 @@ class IslandView(context: Context) : View(context) {
                 battery?.detailLabel()
                     ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
             } else {
-                "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
+                val groupPosition = NotificationStore.currentAppGroupPosition()
+                "${truncate(notice.appName, 7)} ${groupPosition.first}/${groupPosition.second} · ${truncate(notice.title.ifBlank { notice.text }, 20)}"
             }
             secondaryPaint.textSize = dp(10f)
             if (notice != null) {
