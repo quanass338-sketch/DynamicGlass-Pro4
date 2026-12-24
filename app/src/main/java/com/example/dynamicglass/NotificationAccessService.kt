@@ -76,13 +76,23 @@ class NotificationAccessService : NotificationListenerService() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
         } catch (_: Exception) { sbn.packageName }
         val isCall = notification.category == Notification.CATEGORY_CALL && sbn.isOngoing
+        // Expose only ordinary action buttons. RemoteInput actions are intentionally
+        // withheld until a dedicated, focusable inline-reply surface is implemented.
+        val actions = notification.actions.orEmpty().mapNotNull { action ->
+            val label = action.title?.toString()?.trim().orEmpty()
+            val pendingIntent = action.actionIntent
+            if (label.isBlank() || pendingIntent == null ||
+                action.remoteInputs?.isNotEmpty() == true) null
+            else NoticeAction(label.take(12), pendingIntent, requiresReply = false)
+        }.take(2)
         return NoticeItem(
             key = sbn.key,
             appName = appName,
             title = title.ifBlank { appName },
             text = text,
             isCall = isCall,
-            timestamp = sbn.postTime
+            timestamp = sbn.postTime,
+            actions = actions
         )
     }
 
