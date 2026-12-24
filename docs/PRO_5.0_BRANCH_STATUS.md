@@ -17,6 +17,7 @@
 - BatteryStatusStore.kt: live battery percentage, charging state, temperature, voltage, best-effort power estimate, and OS-provided charge-time estimate.
 - OtpDetector.kt: conservative offline OTP extraction that requires an explicit verification-code keyword.
 - CallStateStore.kt: Android TelephonyCallback-based incoming/active/idle call-state observer; it does not read caller IDs, phone numbers, contacts, or call audio.
+- IslandView.kt: notification detail mode is scoped to the selected notification key. Switching selection, removing/replacing the selected notice, receiving an OTP in its place, or activating the countdown exits detail mode and resets body pagination; same-key non-OTP refreshes preserve the detail view.
 - IslandView.kt: an in-flight notification transition now tracks its incoming notification key. If a queue update removes or replaces that selection, the stale animation is cancelled and its visual snapshot is cleared; normal same-key content refreshes continue without interruption.
 - NotificationStore.kt and IslandView.kt: queue navigation now returns outgoing/incoming items atomically, and the rendered notification row reads selected item, total count, and app-group position from one synchronized snapshot. This avoids mixing values from different queue revisions when notifications arrive during a transition.
 - NotificationStore.kt and IslandView.kt: OTP codes are kept in the in-memory notification model and can be copied from the expanded capsule.
