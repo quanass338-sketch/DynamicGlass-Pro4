@@ -18,6 +18,7 @@ object MediaBridge {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val generationCounter = AtomicLong(0L)
+    private val dispatchGate = MediaDispatchGate()
 
     @Volatile private var currentGeneration = 0L
     private var activeCallback: MediaController.Callback? = null
@@ -101,7 +102,11 @@ object MediaBridge {
     }
 
     fun attach(newController: MediaController?) {
-        runOnMain { attachInternal(newController) }
+        val request = dispatchGate.issue()
+        runOnMain {
+            if (!dispatchGate.isCurrent(request)) return@runOnMain
+            attachInternal(newController)
+        }
     }
 
     private fun attachInternal(newController: MediaController?) {
@@ -269,7 +274,13 @@ object MediaBridge {
         return result
     }
 
-    fun clear() { runOnMain { clearInternal() } }
+    fun clear() {
+        val request = dispatchGate.issue()
+        runOnMain {
+            if (!dispatchGate.isCurrent(request)) return@runOnMain
+            clearInternal()
+        }
+    }
 
     private fun clearInternal() {
         currentGeneration = generationCounter.incrementAndGet()
