@@ -435,9 +435,6 @@ class IslandView(context: Context) : View(context) {
             } else {
                 val noticeText = fitText(noticeLabel, textWidth, secondaryPaint)
                 canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
-                if (notice != null && notice.title.length > 20 || notice?.text?.length ?: 0 > 0) {
-                    // The preview remains a single-line capsule; tap it to inspect title and body separately.
-                }
             }
         }
 
