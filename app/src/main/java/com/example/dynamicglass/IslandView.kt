@@ -45,6 +45,7 @@ class IslandView(context: Context) : View(context) {
     private var lastClickTime = 0L
     private var noticeTransitionX = 0f
     private var noticeDetailExpanded = false
+    private var noticeDetailOffset = 0
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -201,7 +202,7 @@ class IslandView(context: Context) : View(context) {
         } else {
             baseWidthDp.coerceAtMost(maxWidthDp)
         }
-        val measuredHeightDp = if (expanded) { if (noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE) 112 else 82 } else 38
+        val measuredHeightDp = if (expanded) { if (noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE) 124 else 82 } else 38
         setMeasuredDimension(dpInt(measuredWidthDp), dpInt(measuredHeightDp))
     }
 
@@ -238,7 +239,7 @@ class IslandView(context: Context) : View(context) {
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
         appIconRect.set(dp(14f), if (detailMode) dp(78f) else dp(54f), dp(28f), if (detailMode) dp(92f) else dp(68f))
-        noticeDetailRect.set(dp(34f), dp(47f), (w - dp(132f)).coerceAtLeast(dp(35f)), dp(73f))
+        noticeDetailRect.set(dp(34f), dp(47f), (w - dp(132f)).coerceAtLeast(dp(35f)), if (detailMode) dp(122f) else dp(73f))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
         mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
         mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
@@ -429,9 +430,18 @@ class IslandView(context: Context) : View(context) {
                 textPaint.textSize = dp(10.5f)
                 canvas.drawText(fitText(notice.title.ifBlank { "通知" }, textWidth, textPaint), textStart, dp(80f), textPaint)
                 secondaryPaint.textSize = dp(9.5f)
-                canvas.drawText(fitText(notice.text.ifBlank { "无正文内容" }, textWidth, secondaryPaint), textStart, dp(97f), secondaryPaint)
-                secondaryPaint.textSize = dp(9f)
-                canvas.drawText("收起详情", textStart, dp(108f), secondaryPaint)
+                val bodyLines = wrapText(notice.text.ifBlank { "无正文内容" }, textWidth, secondaryPaint)
+                val maxOffset = (bodyLines.size - 2).coerceAtLeast(0)
+                noticeDetailOffset = noticeDetailOffset.coerceIn(0, maxOffset)
+                val visibleLines = bodyLines.drop(noticeDetailOffset).take(2)
+                visibleLines.forEachIndexed { index, line ->
+                    canvas.drawText(line, textStart, dp(97f + index * 13f), secondaryPaint)
+                }
+                if (bodyLines.size > 2) {
+                    secondaryPaint.textSize = dp(8f)
+                    val page = "${noticeDetailOffset + 1}-${(noticeDetailOffset + visibleLines.size).coerceAtMost(bodyLines.size)}/${bodyLines.size} · 上下滑动"
+                    canvas.drawText(fitText(page, textWidth, secondaryPaint), textStart, dp(120f), secondaryPaint)
+                }
             } else {
                 val noticeText = fitText(noticeLabel, textWidth, secondaryPaint)
                 canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
@@ -467,6 +477,7 @@ class IslandView(context: Context) : View(context) {
     private fun animateNoticeChange(forward: Boolean) {
         noticeTransitionAnimator?.cancel()
         if (forward) NotificationStore.next() else NotificationStore.prev()
+        noticeDetailOffset = 0
         val direction = if (forward) 1f else -1f
         noticeTransitionAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 190L
@@ -540,6 +551,23 @@ class IslandView(context: Context) : View(context) {
                 val dx = event.x - downX
                 val dy = event.y - downY
 
+                // In detail mode, vertical gestures page through long notification bodies
+                // instead of triggering the island's hide-preview gesture.
+                if (expanded && noticeDetailExpanded && noticeDetailRect.contains(downX, downY) &&
+                    abs(dy) > dp(18f) && abs(dy) > abs(dx)) {
+                    val notice = NotificationStore.getCurrent()
+                    if (notice != null) {
+                        secondaryPaint.textSize = dp(9.5f)
+                        val available = (width - dp(160f)).coerceAtLeast(dp(24f))
+                        val lines = wrapText(notice.text.ifBlank { "无正文内容" }, available, secondaryPaint)
+                        val maxOffset = (lines.size - 2).coerceAtLeast(0)
+                        noticeDetailOffset = (noticeDetailOffset + if (dy < 0f) 2 else -2).coerceIn(0, maxOffset)
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        invalidate()
+                    }
+                    return true
+                }
+
                 // Swipe up hides only the current island preview; the OS notification remains.
                 if (expanded && -dy > dp(34f) && -dy > abs(dx) &&
                     NotificationStore.getCurrent() != null) {
@@ -605,6 +633,7 @@ class IslandView(context: Context) : View(context) {
                     }
                     TouchTarget.NOTICE_DETAIL -> {
                         noticeDetailExpanded = !noticeDetailExpanded
+                        noticeDetailOffset = 0
                         requestLayout()
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
@@ -700,6 +729,24 @@ class IslandView(context: Context) : View(context) {
         } catch (_: Exception) {
             Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun wrapText(value: String, maxWidth: Float, paint: Paint): List<String> {
+        if (value.isBlank()) return listOf("")
+        if (maxWidth <= 0f) return listOf("")
+        val lines = mutableListOf<String>()
+        var line = StringBuilder()
+        value.forEach { char ->
+            val candidate = line.toString() + char
+            if (line.isNotEmpty() && paint.measureText(candidate) > maxWidth) {
+                lines.add(line.toString())
+                line = StringBuilder().append(char)
+            } else {
+                line.append(char)
+            }
+        }
+        if (line.isNotEmpty()) lines.add(line.toString())
+        return lines.ifEmpty { listOf("") }
     }
 
     private fun fitText(value: String, maxWidth: Float, paint: Paint): String {
