@@ -1,0 +1,131 @@
+package com.example.dynamicglass
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class NotificationStoreTest {
+
+    @Before
+    fun setUp() {
+        NotificationStore.replaceAll(emptyList())
+    }
+
+    @After
+    fun tearDown() {
+        NotificationStore.replaceAll(emptyList())
+    }
+
+    @Test
+    fun addOrUpdate_replacesSameKeyAndKeepsSelectedNotification() {
+        val first = notice("first", timestamp = 300L)
+        val selected = notice("selected", timestamp = 200L)
+        NotificationStore.replaceAll(listOf(first, selected))
+        NotificationStore.next()
+
+        NotificationStore.addOrUpdate(notice("first", title = "Updated", timestamp = 400L))
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Updated", NotificationStore.getAll().first { it.key == "first" }.title)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun addOrUpdate_enforcesQueueLimit() {
+        NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
+
+        assertEquals(15, NotificationStore.getCount())
+        assertFalse(NotificationStore.getAll().any { it.key == "notice-1" })
+        assertTrue(NotificationStore.getAll().any { it.key == "notice-20" })
+    }
+
+    @Test
+    fun undoDismiss_restoresHiddenNoticeWithoutStealingSelection() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("second", timestamp = 200L),
+                notice("third", timestamp = 100L)
+            )
+        )
+
+        assertTrue(NotificationStore.dismissCurrent())
+        assertEquals("second", NotificationStore.getCurrent()?.key)
+        assertTrue(NotificationStore.hasUndo())
+
+        assertTrue(NotificationStore.undoDismiss())
+
+        assertEquals("second", NotificationStore.getCurrent()?.key)
+        assertNotNull(NotificationStore.getAll().firstOrNull { it.key == "first" })
+        assertFalse(NotificationStore.hasUndo())
+    }
+
+    @Test
+    fun systemRemoval_invalidatesUndoForSameKey() {
+        NotificationStore.replaceAll(listOf(notice("hidden", timestamp = 200L)))
+        assertTrue(NotificationStore.dismissCurrent())
+
+        NotificationStore.removeByKey("hidden")
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertNull(NotificationStore.getCurrent())
+    }
+
+    @Test
+    fun newUpdateForDismissedKey_invalidatesOldUndoSnapshot() {
+        NotificationStore.replaceAll(
+            listOf(notice("hidden", title = "Old", timestamp = 200L), notice("other", timestamp = 100L))
+        )
+        assertTrue(NotificationStore.dismissCurrent())
+
+        NotificationStore.addOrUpdate(notice("hidden", title = "New", timestamp = 300L))
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertEquals("New", NotificationStore.getAll().first { it.key == "hidden" }.title)
+    }
+
+    @Test
+    fun clearAndReplaceAll_clearUndoState() {
+        NotificationStore.replaceAll(listOf(notice("hidden", timestamp = 200L)))
+        assertTrue(NotificationStore.dismissCurrent())
+        NotificationStore.clearAll()
+
+        assertEquals(0, NotificationStore.getCount())
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+
+        NotificationStore.replaceAll(listOf(notice("another", timestamp = 100L)))
+        assertTrue(NotificationStore.dismissCurrent())
+        NotificationStore.replaceAll(listOf(notice("replacement", timestamp = 300L)))
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertEquals(listOf("replacement"), NotificationStore.getAll().map { it.key })
+    }
+
+    private fun notice(
+        key: String,
+        title: String = key,
+        timestamp: Long
+    ) = NoticeItem(
+        key = key,
+        appName = "Test",
+        title = title,
+        text = "Body",
+        isCall = false,
+        timestamp = timestamp,
+        packageName = key
+    )
+}
