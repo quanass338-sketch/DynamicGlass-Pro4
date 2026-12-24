@@ -1015,6 +1015,10 @@ class IslandView(context: Context) : View(context) {
         val destination = target.coerceIn(0f, 1f)
         if (abs(noticeDetailProgress - destination) < 0.001f) {
             noticeDetailProgress = destination
+            if (destination == 0f && !noticeDetailExpanded) {
+                noticeDetailKey = null
+            }
+            noticeDetailAnimator = null
             requestLayout()
             invalidate()
             return
