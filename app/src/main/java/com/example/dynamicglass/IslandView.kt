@@ -90,6 +90,7 @@ class IslandView(context: Context) : View(context) {
     private val mediaProgressRect = RectF()
     private val mediaProgressHitRect = RectF()
     private val albumArtRect = RectF()
+    private val appIconRect = RectF()
     private val albumArtClip = Path()
     private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
@@ -227,6 +228,7 @@ class IslandView(context: Context) : View(context) {
         undoRect.set(w - dp(66f), dp(48f), w - dp(12f), dp(70f))
         timerToggleRect.set(w - dp(68f), dp(49f), w - dp(12f), dp(72f))
         timerResetRect.set(w - dp(126f), dp(49f), w - dp(74f), dp(72f))
+        appIconRect.set(dp(14f), dp(54f), dp(28f), dp(68f))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
         mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
         mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
@@ -391,9 +393,23 @@ class IslandView(context: Context) : View(context) {
                 "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
             }
             secondaryPaint.textSize = dp(10f)
+            if (notice != null) {
+                val icon = notice.appIcon
+                if (icon != null && !icon.isRecycled) {
+                    canvas.drawBitmap(icon, null, appIconRect, albumArtPaint)
+                } else {
+                    controlPaint.alpha = 72
+                    canvas.drawRoundRect(appIconRect, dp(4f), dp(4f), controlPaint)
+                    textPaint.textSize = dp(8f)
+                    val initial = notice.appName.take(1).ifBlank { "·" }
+                    canvas.drawText(initial, appIconRect.centerX() - textPaint.measureText(initial) / 2f,
+                        appIconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                }
+            }
             val controlsWidth = when { NotificationStore.hasUndo() -> dp(70f); notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
-            val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
-            canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
+            val textStart = if (notice != null) dp(36f) else dp(14f)
+            val noticeText = fitText(noticeLabel, (width - textStart - controlsWidth - dp(8f)).coerceAtLeast(0f), secondaryPaint)
+            canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
         }
 
         if (NotificationStore.hasUndo() && TimerStore.state == TimerStore.State.IDLE) {
