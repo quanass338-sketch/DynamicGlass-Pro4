@@ -35,7 +35,7 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Bootstrap and build with Gradle Wrapper
-        run: ./gradlew clean assembleDebug --stacktrace
+        run: ./gradlew clean testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
