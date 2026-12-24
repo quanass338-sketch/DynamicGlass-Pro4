@@ -123,6 +123,11 @@ class IslandView(context: Context) : View(context) {
     private val albumArtClip = Path()
     private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
+    private var observedAlbumArt: android.graphics.Bitmap? = null
+    private var previousAlbumArt: android.graphics.Bitmap? = null
+    private var albumArtTransitionProgress = 1f
+    private var albumArtTransitionAnimator: ValueAnimator? = null
+
     private enum class TouchTarget {
         NONE, CAPSULE, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
@@ -139,6 +144,7 @@ class IslandView(context: Context) : View(context) {
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            syncAlbumArtTransition()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
@@ -255,6 +261,11 @@ class IslandView(context: Context) : View(context) {
         noticeDetailAnimator = null
         noticePageAnimator?.cancel()
         noticePageAnimator = null
+        albumArtTransitionAnimator?.cancel()
+        albumArtTransitionAnimator = null
+        previousAlbumArt = null
+        observedAlbumArt = MediaBridge.albumArt
+        albumArtTransitionProgress = 1f
         super.onDetachedFromWindow()
     }
 
@@ -450,6 +461,92 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+
+    /**
+     * Start a transition only when the actual bitmap reference changes.
+     * Playback-position callbacks therefore cannot restart the animation.
+     */
+    private fun syncAlbumArtTransition() {
+        val next = MediaBridge.albumArt
+        if (next === observedAlbumArt) return
+
+        val old = observedAlbumArt
+        observedAlbumArt = next
+        previousAlbumArt = old?.takeUnless { it.isRecycled }
+        albumArtTransitionAnimator?.cancel()
+        albumArtTransitionAnimator = null
+
+        if (!isAttachedToWindow || isPaused) {
+            previousAlbumArt = null
+            albumArtTransitionProgress = 1f
+            return
+        }
+
+        albumArtTransitionProgress = 0f
+        albumArtTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 210L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                albumArtTransitionProgress = animator.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (albumArtTransitionAnimator === this@apply) {
+                        previousAlbumArt = null
+                        albumArtTransitionAnimator = null
+                        albumArtTransitionProgress = 1f
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (albumArtTransitionAnimator === this@apply) {
+                        albumArtTransitionAnimator = null
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun drawAlbumArtTransition(canvas: Canvas) {
+        albumArtClip.reset()
+        albumArtClip.addRoundRect(albumArtRect, dp(7f), dp(7f), Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(albumArtClip)
+
+        val progress = albumArtTransitionProgress.coerceIn(0f, 1f)
+        val oldArt = previousAlbumArt?.takeUnless { it.isRecycled }
+        val newArt = observedAlbumArt?.takeUnless { it.isRecycled }
+
+        // Keep a stable placeholder underneath the crossfade, including when
+        // the next track has no artwork.
+        controlPaint.alpha = if (newArt == null) (100 * progress).toInt() else 100
+        canvas.drawRoundRect(albumArtRect, dp(7f), dp(7f), controlPaint)
+        if (newArt == null) {
+            textPaint.textSize = dp(16f)
+            textPaint.alpha = if (oldArt == null) 255 else (255 * progress).toInt()
+            val glyph = "♫"
+            canvas.drawText(glyph,
+                albumArtRect.centerX() - textPaint.measureText(glyph) / 2f,
+                albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f,
+                textPaint)
+            textPaint.alpha = 255
+        }
+
+        if (oldArt != null && progress < 1f) {
+            albumArtPaint.alpha = (255f * (1f - progress)).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(oldArt, null, albumArtRect, albumArtPaint)
+        }
+        if (newArt != null) {
+            albumArtPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(newArt, null, albumArtRect, albumArtPaint)
+        }
+        albumArtPaint.alpha = 255
+        canvas.restoreToCount(save)
+    }
+
     private fun drawExpanded(canvas: Canvas) {
         val callDominant = IslandActivityScheduler.isCallDominant()
         val mediaActive = MediaBridge.hasActiveSession && !callDominant
@@ -473,21 +570,7 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(callGlyph, albumArtRect.centerX() - textPaint.measureText(callGlyph) / 2f,
                 albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
         } else {
-            val albumArt = MediaBridge.albumArt
-            if (albumArt != null && !albumArt.isRecycled) {
-                albumArtClip.reset()
-                albumArtClip.addRoundRect(albumArtRect, dp(7f), dp(7f), Path.Direction.CW)
-                val save = canvas.save()
-                canvas.clipPath(albumArtClip)
-                canvas.drawBitmap(albumArt, null, albumArtRect, albumArtPaint)
-                canvas.restoreToCount(save)
-            } else {
-                controlPaint.alpha = 100
-                canvas.drawRoundRect(albumArtRect, dp(7f), dp(7f), controlPaint)
-                textPaint.textSize = dp(16f)
-                canvas.drawText("♫", albumArtRect.centerX() - textPaint.measureText("♫") / 2f,
-                    albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
-            }
+            drawAlbumArtTransition(canvas)
         }
         textPaint.textSize = dp(11.5f)
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
