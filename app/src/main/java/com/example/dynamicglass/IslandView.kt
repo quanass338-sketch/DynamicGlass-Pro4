@@ -390,7 +390,7 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
 
-        if (NotificationStore.hasUndo()) {
+        if (NotificationStore.hasUndo() && TimerStore.state == TimerStore.State.IDLE) {
             controlPaint.alpha = 88
             canvas.drawRoundRect(undoRect, dp(11f), dp(11f), controlPaint)
             secondaryPaint.textSize = dp(9f)
@@ -400,11 +400,11 @@ class IslandView(context: Context) : View(context) {
         }
 
         // Undo temporarily owns the trailing control area to avoid overlapping action/page buttons.
-        val actions = if (NotificationStore.hasUndo()) emptyList() else notice?.actions.orEmpty()
+        val actions = if (NotificationStore.hasUndo() || TimerStore.state != TimerStore.State.IDLE) emptyList() else notice?.actions.orEmpty()
         if (actions.isNotEmpty()) {
             drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
             drawAction(canvas, secondActionRect, actions.getOrNull(1)?.label)
-        } else if (count > 1 && !NotificationStore.hasUndo()) {
+        } else if (count > 1 && !NotificationStore.hasUndo() && TimerStore.state == TimerStore.State.IDLE) {
             drawControl(canvas, prevNoticeRect, "‹", true)
             drawControl(canvas, nextNoticeRect, "›", true)
             textPaint.textSize = dp(8f)
