@@ -13,7 +13,7 @@
 - MainActivity.kt: permission/status display, theme selection, width setting, service start/stop, and refresh handling.
 - IslandService.kt: foreground overlay lifecycle, lock-screen visibility handling, configuration refresh, and resource cleanup.
 - MediaBridge.kt: centralized MediaController ownership, callback-generation checks, metadata/art updates, playback capabilities, safe position arithmetic, and transport controls.
-- NotificationAccessService.kt: notification synchronization, active media-session attachment, and extraction of up to two ordinary notification action buttons (RemoteInput reply actions are intentionally deferred).
+- NotificationAccessService.kt: notification synchronization, active media-session attachment, and extraction of up to two notification action buttons, including supported RemoteInput text-reply actions.
 - BatteryStatusStore.kt: live battery percentage, charging state, temperature, voltage, best-effort power estimate, and OS-provided charge-time estimate.
 - OtpDetector.kt: conservative offline OTP extraction that requires an explicit verification-code keyword.
 - CallStateStore.kt: Android TelephonyCallback-based incoming/active/idle call-state observer; it does not read caller IDs, phone numbers, contacts, or call audio.
@@ -24,7 +24,7 @@
 
 ## Build and validation status
 
-The repository includes an Android CI workflow using JDK 17, Gradle 8.13, and Android SDK Platform 36. The earlier capsule UI commit passed GitHub Actions. The live-battery integration has been committed separately and requires its own CI result before it can be called build-verified.
+The repository includes an Android CI workflow using JDK 17, Gradle 8.13, and Android SDK Platform 36. The earlier capsule UI commit passed GitHub Actions. The live-battery and notification RemoteInput integrations require their corresponding CI results before they can be called build-verified.
 
 No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen overlay behavior is controlled by Samsung One UI and is not guaranteed by a standard Android application overlay.
 
@@ -32,7 +32,8 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
 - Phase 2 progress: local notification swipe-to-hide and undo (does not dismiss the Android system notification), live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
-- Not yet implemented: notification RemoteInput inline reply, system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
+- Phase 3 progress: supported RemoteInput actions are exposed as reply pills; a focused reply dialog supports free-form text or predefined choices and sends results through the originating PendingIntent. Compatibility varies by notification app and must be validated on-device.
+- Not yet implemented: system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
