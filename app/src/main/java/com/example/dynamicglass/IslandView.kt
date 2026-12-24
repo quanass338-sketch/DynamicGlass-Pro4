@@ -319,7 +319,7 @@ class IslandView(context: Context) : View(context) {
                 "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
             }
             secondaryPaint.textSize = dp(10f)
-            val controlsWidth = if (count > 1) dp(58f) else dp(8f)
+            val controlsWidth = when { notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
             val noticeText = fitText(noticeLabel, (width - dp(28f) - controlsWidth).coerceAtLeast(0f), secondaryPaint)
             canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
@@ -366,11 +366,12 @@ class IslandView(context: Context) : View(context) {
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
-            prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_PREV
+            prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
             firstActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
-            secondActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.size ?: 0 > 1 -> TouchTarget.ACTION_TWO
+            secondActionRect.contains(x, y) && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
             else -> TouchTarget.NONE
         }
