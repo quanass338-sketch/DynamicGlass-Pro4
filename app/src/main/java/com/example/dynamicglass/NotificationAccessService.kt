@@ -1,6 +1,7 @@
 package com.example.dynamicglass
 
 import android.app.Notification
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaSessionManager
@@ -76,14 +77,20 @@ class NotificationAccessService : NotificationListenerService() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
         } catch (_: Exception) { sbn.packageName }
         val isCall = notification.category == Notification.CATEGORY_CALL && sbn.isOngoing
-        // Expose only ordinary action buttons. RemoteInput actions are intentionally
-        // withheld until a dedicated, focusable inline-reply surface is implemented.
+        // Keep ordinary actions and text-reply actions, but never expose data-only inputs.
         val actions = notification.actions.orEmpty().mapNotNull { action ->
             val label = action.title?.toString()?.trim().orEmpty()
-            val pendingIntent = action.actionIntent
-            if (label.isBlank() || pendingIntent == null ||
-                action.remoteInputs?.isNotEmpty() == true) null
-            else NoticeAction(label.take(12), pendingIntent, requiresReply = false)
+            val pendingIntent = action.actionIntent ?: return@mapNotNull null
+            if (label.isBlank()) return@mapNotNull null
+            val remoteInputs = action.remoteInputs.orEmpty()
+                .filter { it.allowFreeFormInput || !it.choices.isNullOrEmpty() }
+            val requiresReply = remoteInputs.isNotEmpty()
+            NoticeAction(
+                label = if (requiresReply) "回复" else label.take(12),
+                pendingIntent = pendingIntent,
+                requiresReply = requiresReply,
+                remoteInputs = remoteInputs
+            )
         }.take(2)
         return NoticeItem(
             key = sbn.key,
