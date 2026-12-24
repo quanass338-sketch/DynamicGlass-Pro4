@@ -24,6 +24,8 @@ import android.widget.Toast
 import android.widget.EditText
 import android.text.InputType
 import android.view.WindowManager
+import java.text.BreakIterator
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -986,21 +988,42 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun wrapText(value: String, maxWidth: Float, paint: Paint): List<String> {
-        if (value.isBlank()) return listOf("")
+        if (value.isEmpty()) return listOf("")
         if (maxWidth <= 0f) return listOf("")
-        val lines = mutableListOf<String>()
-        var line = StringBuilder()
-        value.forEach { char ->
-            val candidate = line.toString() + char
-            if (line.isNotEmpty() && paint.measureText(candidate) > maxWidth) {
-                lines.add(line.toString())
-                line = StringBuilder().append(char)
-            } else {
-                line.append(char)
-            }
+
+        // Iterate by Unicode character boundaries rather than UTF-16 Char values.
+        // This prevents emoji and supplementary characters from being split in half.
+        // Explicit newlines are retained as paragraph boundaries.
+        val normalized = value.replace("\\r\\n", "\\n").replace('\\r', '\\n')
+        val iterator = BreakIterator.getCharacterInstance(Locale.getDefault()).apply {
+            setText(normalized)
         }
-        if (line.isNotEmpty()) lines.add(line.toString())
-        return lines.ifEmpty { listOf("") }
+        val lines = mutableListOf<String>()
+        val line = StringBuilder()
+        var start = iterator.first()
+        var end = iterator.next()
+
+        while (end != BreakIterator.DONE) {
+            val unit = normalized.substring(start, end)
+            if (unit == "\\n") {
+                lines.add(line.toString())
+                line.setLength(0)
+            } else {
+                val candidate = line.toString() + unit
+                if (line.isNotEmpty() && paint.measureText(candidate) > maxWidth) {
+                    lines.add(line.toString())
+                    line.setLength(0)
+                }
+                line.append(unit)
+            }
+            start = end
+            end = iterator.next()
+        }
+
+        if (line.isNotEmpty() || lines.isEmpty() || normalized.endsWith("\\n")) {
+            lines.add(line.toString())
+        }
+        return lines
     }
 
     private fun fitText(value: String, maxWidth: Float, paint: Paint): String {
