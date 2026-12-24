@@ -7,7 +7,7 @@
 ## Integrated source
 
 - GlassTheme.kt: four themes and centralized preference keys.
-- NotificationStore.kt: thread-safe in-memory notification list, bounded to 15 entries, with listener updates, navigation, local hide and undo.
+- NotificationStore.kt: thread-safe in-memory notification list, bounded to 15 entries, grouped adjacently by source package and recency, with listener updates, navigation, local hide and undo.
 - QuickActionsHelper.kt: settings, clock, calendar, camera, and rear-flashlight actions; torch callback ownership is guarded.
 - IslandView.kt: glass rendering, animated Aurora theme, notification cards, media controls, quick actions, safe width clamping, and touch-target validation.
 - MainActivity.kt: permission/status display, theme selection, width setting, service start/stop, and refresh handling.
@@ -32,10 +32,10 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
 - Phase 2 progress: local notification swipe-to-hide and undo (does not dismiss the Android system notification), live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
-- Phase 3 progress: supported RemoteInput actions are exposed as reply pills; a focused reply dialog supports free-form text or predefined choices and sends results through the originating PendingIntent. Compatibility varies by notification app and must be validated on-device. Media playback UI now includes scaled album artwork, a live progress indicator, and tap-to-seek when the MediaSession exposes ACTION_SEEK_TO. Notification previews also render a small app icon when the notification supplies one, with a text-initial fallback.
+- Phase 3 progress: supported RemoteInput actions are exposed as reply pills; a focused reply dialog supports free-form text or predefined choices and sends results through the originating PendingIntent. Compatibility varies by notification app and must be validated on-device. Media playback UI now includes scaled album artwork, a live progress indicator, and tap-to-seek when the MediaSession exposes ACTION_SEEK_TO. Notification previews also render a small app icon when the notification supplies one, with a text-initial fallback. The notification queue keeps each app's notices adjacent, ordered by the latest activity of each app group, and shows the current position within that app group.
 - Countdown timer: configurable from the main screen, monotonic elapsedRealtime-based live timing, compact/expanded capsule display, pause/resume and reset controls. Timer state and its wall-clock deadline are persisted; it is restored after process recreation and device reboot. An inexact allow-while-idle AlarmManager event triggers a completion notification without requiring exact-alarm access. Delivery can be delayed by Doze/OEM power management; notifications require POST_NOTIFICATIONS on Android 13+ and may be disabled by the user.
 - Activity priority scheduler: resolves compact-capsule content in the order call, countdown, active media, OTP, notification, paused media, battery, idle. During a call, the expanded primary row switches to call status and media transport/seek hit targets are suppressed; the notification/timer secondary row remains available.
-- Not yet implemented: system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), stopwatch, navigation/progress adapters, idle widgets, backup/restore, and notification grouping/filter controls.
+- Not yet implemented: system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), stopwatch, navigation/progress adapters, idle widgets, backup/restore, and notification filtering controls.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
