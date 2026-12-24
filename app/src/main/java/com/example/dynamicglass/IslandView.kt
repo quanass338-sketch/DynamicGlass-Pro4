@@ -249,7 +249,9 @@ class IslandView(context: Context) : View(context) {
         // Interpolate both axes so the compact capsule physically morphs into
         // the wider island instead of jumping to its expanded bounds.
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
-        val expandedWidthDp = (baseWidthDp + 104).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        // Give the expanded island enough horizontal room for album metadata and
+        // three media controls while still respecting the physical screen bounds.
+        val expandedWidthDp = (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
         val compactHeightDp = 38f
         val expandedHeightDp = if (detailMode) 124f else 82f
