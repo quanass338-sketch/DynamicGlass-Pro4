@@ -197,13 +197,15 @@ class IslandView(context: Context) : View(context) {
         override fun run() {
             if (isPaused || !isAttachedToWindow) return
             val theme = GlassTheme.getCurrent(context)
+            // Refresh playback progress at ~60 FPS while expanded. Keep the
+            // animated theme's visual phase tied to its original 80 ms cadence.
             val intervalMs = when {
+                expanded && MediaBridge.isPlaying -> 16L
                 theme.isAnimated -> 80L
-                expanded && MediaBridge.isPlaying -> 50L
                 else -> return
             }
             if (theme.isAnimated) {
-                phase = (phase + 0.045f) % (Math.PI.toFloat() * 2f)
+                phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
             handler.postDelayed(this, intervalMs)
