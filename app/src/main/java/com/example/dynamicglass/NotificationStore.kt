@@ -127,12 +127,23 @@ object NotificationStore {
     fun undoDismiss(): Boolean {
         val restored = synchronized(lock) {
             val item = recentlyDismissed ?: return@synchronized false
+            val selectedKey = items.getOrNull(currentIndex)?.key
+            val previousIndex = currentIndex
+
             recentlyDismissed = null
             items.removeAll { it.key == item.key }
             items.add(item)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
-            currentIndex = 0
+
+            // Undo should restore the hidden item without stealing focus from
+            // a different notification the user is currently viewing.
+            val selectedIndex = selectedKey?.let { key ->
+                items.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+            }
+            val restoredIndex = items.indexOfFirst { it.key == item.key }.takeIf { it >= 0 }
+            currentIndex = selectedIndex ?: restoredIndex ?: previousIndex
+            clampIndexLocked()
             true
         }
         if (restored) notifyListeners()
