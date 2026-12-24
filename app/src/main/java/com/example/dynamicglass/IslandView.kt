@@ -1,5 +1,6 @@
 package com.example.dynamicglass
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -18,6 +19,7 @@ import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import android.widget.EditText
 import android.text.InputType
@@ -41,6 +43,8 @@ class IslandView(context: Context) : View(context) {
     private var phase = 0f
     private var isPaused = false
     private var lastClickTime = 0L
+    private var noticeTransitionX = 0f
+    private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
     private var cachedTheme: GlassTheme? = null
@@ -159,6 +163,8 @@ class IslandView(context: Context) : View(context) {
         TimerStore.removeListener(stateUpdateListener)
         CallStateStore.removeListener(callStateListener)
         handler.removeCallbacks(animRunnable)
+        noticeTransitionAnimator?.cancel()
+        noticeTransitionAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -359,6 +365,8 @@ class IslandView(context: Context) : View(context) {
 
         canvas.drawLine(dp(12f), dp(43f), width - dp(12f), dp(43f), dividerPaint)
 
+        val noticeCanvasSave = canvas.save()
+        canvas.translate(noticeTransitionX, 0f)
         // Bottom row: one notification preview, not a separate rectangular card.
         val notice = NotificationStore.getCurrent()
         val count = NotificationStore.getCount()
@@ -435,6 +443,22 @@ class IslandView(context: Context) : View(context) {
             val page = "${NotificationStore.currentIndex + 1}/$count"
             canvas.drawText(page, prevNoticeRect.left - dp(22f), dp(63f), textPaint)
             textPaint.color = Color.WHITE
+        }
+        canvas.restoreToCount(noticeCanvasSave)
+    }
+
+    private fun animateNoticeChange(forward: Boolean) {
+        noticeTransitionAnimator?.cancel()
+        if (forward) NotificationStore.next() else NotificationStore.prev()
+        val direction = if (forward) -1f else 1f
+        noticeTransitionAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 190L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                noticeTransitionX = direction * dp(18f) * (animator.animatedValue as Float)
+                invalidate()
+            }
+            start()
         }
     }
 
@@ -516,7 +540,7 @@ class IslandView(context: Context) : View(context) {
                 // Horizontal swipes cycle notifications while expanded.
                 if (expanded && abs(dx) > dp(34f) && abs(dx) > abs(dy) &&
                     NotificationStore.getCount() > 1) {
-                    if (dx < 0) NotificationStore.next() else NotificationStore.prev()
+                    animateNoticeChange(dx < 0)
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     return true
                 }
@@ -561,8 +585,8 @@ class IslandView(context: Context) : View(context) {
                             Toast.makeText(context, "验证码已复制", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    TouchTarget.NOTICE_PREV -> NotificationStore.prev()
-                    TouchTarget.NOTICE_NEXT -> NotificationStore.next()
+                    TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
+                    TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
                     TouchTarget.ACTION_ONE -> executeNoticeAction(0)
                     TouchTarget.ACTION_TWO -> executeNoticeAction(1)
                     TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()
