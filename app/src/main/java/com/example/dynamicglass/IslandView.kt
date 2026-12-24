@@ -270,7 +270,7 @@ class IslandView(context: Context) : View(context) {
 
         // A small live indicator replaces the old centered product-name label.
         val centerY = height / 2f
-        if (hasMedia && MediaBridge.isPlaying) {
+        if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
             for (i in 0..3) {
                 val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
                 val x = dp(15f + i * 4f)
