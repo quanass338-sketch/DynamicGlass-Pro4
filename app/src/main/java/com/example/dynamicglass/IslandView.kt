@@ -74,9 +74,11 @@ class IslandView(context: Context) : View(context) {
     private val otpRect = RectF()
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
+    private val firstActionRect = RectF()
+    private val secondActionRect = RectF()
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -198,6 +200,12 @@ class IslandView(context: Context) : View(context) {
             w - dp(12f), noticeTop + noticeButtonSize)
         prevNoticeRect.set(nextNoticeRect.left - dp(4f) - noticeButtonSize, noticeTop,
             nextNoticeRect.left - dp(4f), noticeTop + noticeButtonSize)
+        val actionWidth = dp(50f)
+        val actionGap = dp(5f)
+        secondActionRect.set(w - dp(12f) - actionWidth, noticeTop,
+            w - dp(12f), noticeTop + noticeButtonSize)
+        firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
+            secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -316,7 +324,11 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
 
-        if (count > 1) {
+        val actions = notice?.actions.orEmpty()
+        if (actions.isNotEmpty()) {
+            drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
+            drawAction(canvas, secondActionRect, actions.getOrNull(1)?.label)
+        } else if (count > 1) {
             drawControl(canvas, prevNoticeRect, "‹", true)
             drawControl(canvas, nextNoticeRect, "›", true)
             textPaint.textSize = dp(8f)
@@ -325,6 +337,16 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(page, prevNoticeRect.left - dp(22f), dp(63f), textPaint)
             textPaint.color = Color.WHITE
         }
+    }
+
+    private fun drawAction(canvas: Canvas, rect: RectF, label: String?) {
+        if (label.isNullOrBlank()) return
+        controlPaint.alpha = 72
+        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, controlPaint)
+        textPaint.textSize = dp(9f)
+        val shown = fitText(label, rect.width() - dp(8f), textPaint)
+        canvas.drawText(shown, rect.centerX() - textPaint.measureText(shown) / 2f,
+            rect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
     }
 
     private fun drawControl(canvas: Canvas, rect: RectF, label: String, enabled: Boolean) {
@@ -345,7 +367,10 @@ class IslandView(context: Context) : View(context) {
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             prevNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_PREV
-            nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 -> TouchTarget.NOTICE_NEXT
+            nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
+            firstActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
+            secondActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.size ?: 0 > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
             else -> TouchTarget.NONE
         }
@@ -411,6 +436,8 @@ class IslandView(context: Context) : View(context) {
                     }
                     TouchTarget.NOTICE_PREV -> NotificationStore.prev()
                     TouchTarget.NOTICE_NEXT -> NotificationStore.next()
+                    TouchTarget.ACTION_ONE -> executeNoticeAction(0)
+                    TouchTarget.ACTION_TWO -> executeNoticeAction(1)
                     TouchTarget.NONE -> Unit
                 }
                 invalidate()
@@ -418,6 +445,16 @@ class IslandView(context: Context) : View(context) {
             }
         }
         return true
+    }
+
+    private fun executeNoticeAction(index: Int) {
+        val action = NotificationStore.getCurrent()?.actions?.getOrNull(index) ?: return
+        try {
+            action.pendingIntent.send()
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        } catch (_: Exception) {
+            Toast.makeText(context, "通知操作已失效，请重新通知", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun fitText(value: String, maxWidth: Float, paint: Paint): String {
