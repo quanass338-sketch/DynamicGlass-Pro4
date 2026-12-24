@@ -99,6 +99,10 @@ object NotificationStore {
         val sanitized = sanitize(item) ?: return
         synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
+
+            // A newly posted update makes an older undo snapshot for this key stale.
+            if (recentlyDismissed?.key == sanitized.key) recentlyDismissed = null
+
             items.removeAll { it.key == sanitized.key }
             items.add(0, sanitized)
             sortGroupedLocked()
