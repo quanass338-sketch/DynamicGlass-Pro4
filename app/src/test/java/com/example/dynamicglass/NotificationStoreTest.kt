@@ -11,6 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -178,6 +181,92 @@ class NotificationStoreTest {
 
         assertEquals(0, NotificationStore.getCount())
         assertNull(NotificationStore.getCurrent())
+    }
+
+    @Test
+    fun concurrentAddOrUpdate_keepsKeysUniqueAndQueueWithinLimit() {
+        val workers = 8
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val executor = Executors.newFixedThreadPool(workers)
+
+        try {
+            repeat(workers) { worker ->
+                executor.execute {
+                    try {
+                        start.await()
+                        repeat(40) { iteration ->
+                            val key = "worker-$worker-item-${iteration % 20}"
+                            NotificationStore.addOrUpdate(
+                                notice(key, title = "Update $iteration", timestamp = (worker * 100 + iteration).toLong())
+                            )
+                        }
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+
+            start.countDown()
+            assertTrue("Workers did not finish in time", done.await(10, TimeUnit.SECONDS))
+
+            val snapshot = NotificationStore.getAll()
+            assertTrue(snapshot.size <= 15)
+            assertEquals(snapshot.size, snapshot.map { it.key }.toSet().size)
+            assertEquals(snapshot.size, NotificationStore.getCount())
+            assertTrue(snapshot.any { it.key == NotificationStore.getCurrent()?.key } || snapshot.isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentAddAndRemove_keepsQueueSnapshotConsistent() {
+        val workers = 8
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val executor = Executors.newFixedThreadPool(workers)
+
+        try {
+            repeat(workers) { worker ->
+                executor.execute {
+                    try {
+                        start.await()
+                        repeat(60) { iteration ->
+                            val key = "shared-${iteration % 20}"
+                            if ((worker + iteration) % 2 == 0) {
+                                NotificationStore.addOrUpdate(
+                                    notice(key, title = "Worker $worker", timestamp = (worker * 100 + iteration).toLong())
+                                )
+                            } else {
+                                NotificationStore.removeByKey(key)
+                            }
+                        }
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+
+            start.countDown()
+            assertTrue("Workers did not finish in time", done.await(10, TimeUnit.SECONDS))
+
+            val snapshot = NotificationStore.queueSnapshot()
+            val all = NotificationStore.getAll()
+            assertTrue(all.size <= 15)
+            assertEquals(all.size, all.map { it.key }.toSet().size)
+            assertEquals(all.size, snapshot.totalCount)
+            if (all.isEmpty()) {
+                assertNull(snapshot.current)
+                assertEquals(0, snapshot.currentIndex)
+            } else {
+                assertNotNull(snapshot.current)
+                assertTrue(all.any { it.key == snapshot.current?.key })
+                assertTrue(snapshot.currentIndex in all.indices)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     private fun notice(
