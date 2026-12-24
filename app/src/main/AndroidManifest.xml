@@ -47,5 +47,8 @@
         <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
+        <receiver android:name=".TimerAlarmReceiver" android:enabled="true" android:exported="false">
+            <intent-filter><action android:name="com.example.dynamicglass.action.TIMER_FINISH" /></intent-filter>
+        </receiver>
     </application>
 </manifest>
