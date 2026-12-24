@@ -75,6 +75,7 @@ class IslandService : Service() {
         QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
         registerScreenReceiver()
         registerBatteryReceiver()
+        CallStateStore.start(this)
         val shown = showIsland()
         isRunning = shown
         if (!shown) {
@@ -90,6 +91,7 @@ class IslandService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        CallStateStore.start(this)
         if (islandView == null) {
             val shown = showIsland()
             isRunning = shown
@@ -200,6 +202,7 @@ class IslandService : Service() {
     private fun cleanupResources() {
         isRunning = false
         QuickActionsHelper.unregisterTorchCallback(this, this)
+        CallStateStore.stop()
         if (isBatteryReceiverRegistered) {
             try { unregisterReceiver(batteryReceiver) }
             catch (e: Exception) { Log.w(TAG, "unregisterBatteryReceiver failed", e) }
