@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -84,9 +85,14 @@ class IslandView(context: Context) : View(context) {
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
     private val undoRect = RectF()
+    private val mediaProgressRect = RectF()
+    private val mediaProgressHitRect = RectF()
+    private val albumArtRect = RectF()
+    private val albumArtClip = Path()
+    private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -122,7 +128,7 @@ class IslandView(context: Context) : View(context) {
                 invalidate()
                 handler.postDelayed(this, 80L)
             } else {
-                handler.postDelayed(this, 600L)
+                handler.postDelayed(this, if (expanded && MediaBridge.isPlaying) 250L else 600L)
             }
         }
     }
@@ -215,6 +221,9 @@ class IslandView(context: Context) : View(context) {
         firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
             secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
         undoRect.set(w - dp(66f), dp(48f), w - dp(12f), dp(70f))
+        albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
+        mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
+        mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -294,11 +303,39 @@ class IslandView(context: Context) : View(context) {
             "点击胶囊可收起"
         }
 
-        // Top row: compact media information and transport controls.
+        // Top row: album artwork, metadata, transport controls and a live seek bar.
+        val albumArt = MediaBridge.albumArt
+        if (albumArt != null && !albumArt.isRecycled) {
+            albumArtClip.reset()
+            albumArtClip.addRoundRect(albumArtRect, dp(7f), dp(7f), Path.Direction.CW)
+            val save = canvas.save()
+            canvas.clipPath(albumArtClip)
+            canvas.drawBitmap(albumArt, null, albumArtRect, albumArtPaint)
+            canvas.restoreToCount(save)
+        } else {
+            controlPaint.alpha = 100
+            canvas.drawRoundRect(albumArtRect, dp(7f), dp(7f), controlPaint)
+            textPaint.textSize = dp(16f)
+            canvas.drawText("♫", albumArtRect.centerX() - textPaint.measureText("♫") / 2f,
+                albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        }
         textPaint.textSize = dp(11.5f)
-        canvas.drawText(mediaTitle, dp(14f), dp(22f), textPaint)
+        val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
+        canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), dp(20f), textPaint)
         secondaryPaint.textSize = dp(9.5f)
-        canvas.drawText(artist, dp(14f), dp(36f), secondaryPaint)
+        canvas.drawText(fitText(artist.ifBlank { if (mediaActive) "正在播放" else "点击胶囊可收起" },
+            mediaTextWidth, secondaryPaint), dp(50f), dp(32f), secondaryPaint)
+
+        val progress = if (MediaBridge.durationMs > 0L) {
+            (MediaBridge.getCurrentPositionMs().toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        controlPaint.alpha = 72
+        canvas.drawRoundRect(mediaProgressRect, dp(2f), dp(2f), controlPaint)
+        if (progress > 0f && mediaProgressRect.width() > 0f) {
+            val progressRight = mediaProgressRect.left + mediaProgressRect.width() * progress
+            canvas.drawRoundRect(mediaProgressRect.left, mediaProgressRect.top, progressRight,
+                mediaProgressRect.bottom, dp(2f), dp(2f), accentPaint)
+        }
 
         drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
         drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
@@ -384,6 +421,7 @@ class IslandView(context: Context) : View(context) {
             prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
             playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
             nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
+            mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek && MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
@@ -461,6 +499,14 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.MEDIA_NEXT -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToNext()
+                    }
+                    TouchTarget.MEDIA_SEEK -> {
+                        val span = mediaProgressRect.width()
+                        if (span > 0f) {
+                            val fraction = ((event.x - mediaProgressRect.left) / span).coerceIn(0f, 1f)
+                            MediaBridge.seekToPosition((MediaBridge.durationMs * fraction).toLong())
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        }
                     }
                     TouchTarget.OTP_COPY -> {
                         val code = NotificationStore.getCurrent()?.otpCode
