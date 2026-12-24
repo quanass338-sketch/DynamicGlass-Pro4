@@ -42,7 +42,9 @@ object TimerStore {
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
 
     private fun notifyListeners() {
-        listeners.forEach { try { listener() } catch (_: Exception) { } }
+        listeners.forEach { listener ->
+            try { listener() } catch (_: Exception) { }
+        }
     }
 
     fun setDuration(milliseconds: Long) {
