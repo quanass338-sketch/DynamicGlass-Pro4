@@ -450,7 +450,7 @@ class IslandView(context: Context) : View(context) {
     private fun animateNoticeChange(forward: Boolean) {
         noticeTransitionAnimator?.cancel()
         if (forward) NotificationStore.next() else NotificationStore.prev()
-        val direction = if (forward) -1f else 1f
+        val direction = if (forward) 1f else -1f
         noticeTransitionAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 190L
             interpolator = DecelerateInterpolator()
