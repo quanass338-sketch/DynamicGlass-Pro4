@@ -44,6 +44,7 @@ class IslandView(context: Context) : View(context) {
     private var isPaused = false
     private var lastClickTime = 0L
     private var noticeTransitionX = 0f
+    private var noticeDetailExpanded = false
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -95,11 +96,12 @@ class IslandView(context: Context) : View(context) {
     private val mediaProgressHitRect = RectF()
     private val albumArtRect = RectF()
     private val appIconRect = RectF()
+    private val noticeDetailRect = RectF()
     private val albumArtClip = Path()
     private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -199,7 +201,7 @@ class IslandView(context: Context) : View(context) {
         } else {
             baseWidthDp.coerceAtMost(maxWidthDp)
         }
-        val measuredHeightDp = if (expanded) 82 else 38
+        val measuredHeightDp = if (expanded) { if (noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE) 112 else 82 } else 38
         setMeasuredDimension(dpInt(measuredWidthDp), dpInt(measuredHeightDp))
     }
 
@@ -220,7 +222,8 @@ class IslandView(context: Context) : View(context) {
 
         otpRect.set(dp(14f), dp(48f), dp(132f), dp(72f))
         val noticeButtonSize = dp(22f)
-        val noticeTop = dp(48f)
+        val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
+        val noticeTop = if (detailMode) dp(78f) else dp(48f)
         nextNoticeRect.set(w - dp(12f) - noticeButtonSize, noticeTop,
             w - dp(12f), noticeTop + noticeButtonSize)
         prevNoticeRect.set(nextNoticeRect.left - dp(4f) - noticeButtonSize, noticeTop,
@@ -231,10 +234,11 @@ class IslandView(context: Context) : View(context) {
             w - dp(12f), noticeTop + noticeButtonSize)
         firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
             secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
-        undoRect.set(w - dp(66f), dp(48f), w - dp(12f), dp(70f))
-        timerToggleRect.set(w - dp(68f), dp(49f), w - dp(12f), dp(72f))
-        timerResetRect.set(w - dp(126f), dp(49f), w - dp(74f), dp(72f))
-        appIconRect.set(dp(14f), dp(54f), dp(28f), dp(68f))
+        undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
+        timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
+        timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
+        appIconRect.set(dp(14f), if (detailMode) dp(78f) else dp(54f), dp(28f), if (detailMode) dp(92f) else dp(68f))
+        noticeDetailRect.set(dp(34f), dp(47f), (w - dp(132f)).coerceAtLeast(dp(35f)), dp(73f))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
         mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
         mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
@@ -394,11 +398,12 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText("复制", otpRect.right - dp(31f),
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         } else {
+            val detailMode = noticeDetailExpanded && notice?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
+            val groupPosition = if (notice != null) NotificationStore.currentAppGroupPosition() else 0 to 0
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
                     ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
             } else {
-                val groupPosition = NotificationStore.currentAppGroupPosition()
                 "${truncate(notice.appName, 7)} ${groupPosition.first}/${groupPosition.second} · ${truncate(notice.title.ifBlank { notice.text }, 20)}"
             }
             secondaryPaint.textSize = dp(10f)
@@ -417,8 +422,23 @@ class IslandView(context: Context) : View(context) {
             }
             val controlsWidth = when { NotificationStore.hasUndo() -> dp(70f); notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
             val textStart = if (notice != null) dp(36f) else dp(14f)
-            val noticeText = fitText(noticeLabel, (width - textStart - controlsWidth - dp(8f)).coerceAtLeast(0f), secondaryPaint)
-            canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
+            val textWidth = (width - textStart - controlsWidth - dp(8f)).coerceAtLeast(0f)
+            if (detailMode && notice != null) {
+                secondaryPaint.textSize = dp(9f)
+                canvas.drawText(fitText("${notice.appName} · ${notice.formattedTime()}", textWidth, secondaryPaint), textStart, dp(61f), secondaryPaint)
+                textPaint.textSize = dp(10.5f)
+                canvas.drawText(fitText(notice.title.ifBlank { "通知" }, textWidth, textPaint), textStart, dp(80f), textPaint)
+                secondaryPaint.textSize = dp(9.5f)
+                canvas.drawText(fitText(notice.text.ifBlank { "无正文内容" }, textWidth, secondaryPaint), textStart, dp(97f), secondaryPaint)
+                secondaryPaint.textSize = dp(9f)
+                canvas.drawText("收起详情", textStart, dp(108f), secondaryPaint)
+            } else {
+                val noticeText = fitText(noticeLabel, textWidth, secondaryPaint)
+                canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
+                if (notice != null && notice.title.length > 20 || notice?.text?.length ?: 0 > 0) {
+                    // The preview remains a single-line capsule; tap it to inspect title and body separately.
+                }
+            }
         }
 
         if (NotificationStore.hasUndo() && TimerStore.state == TimerStore.State.IDLE) {
@@ -493,6 +513,7 @@ class IslandView(context: Context) : View(context) {
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
+            noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null && TimerStore.state == TimerStore.State.IDLE && NotificationStore.getCurrent()?.otpCode == null -> TouchTarget.NOTICE_DETAIL
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
@@ -584,6 +605,11 @@ class IslandView(context: Context) : View(context) {
                             clipboard?.setPrimaryClip(ClipData.newPlainText("验证码", code))
                             Toast.makeText(context, "验证码已复制", Toast.LENGTH_SHORT).show()
                         }
+                    }
+                    TouchTarget.NOTICE_DETAIL -> {
+                        noticeDetailExpanded = !noticeDetailExpanded
+                        requestLayout()
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
                     TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
                     TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
