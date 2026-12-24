@@ -74,6 +74,49 @@ class MediaSeekStateTest {
     }
 
     @Test
+    fun cancelRestoresConfirmedPositionAndClearsPendingSeek() {
+        val state = MediaSeekState()
+        state.issue(90_000L, 1_000L)
+
+        val rollback = state.cancel(12_345L, 950L)
+
+        assertEquals(12_345L, rollback.positionMs)
+        assertEquals(950L, rollback.updateTimeMs)
+        assertFalse(state.hasPending())
+    }
+
+    @Test
+    fun protectionWindowIncludesExactBoundary() {
+        val state = MediaSeekState()
+        state.issue(30_000L, 2_000L)
+
+        val result = state.resolve(5_000L, 3_000L, 3_800L, false, 1f)
+
+        assertEquals(30_000L, result.positionMs)
+        assertTrue(state.hasPending())
+    }
+
+    @Test
+    fun invalidPlaybackSpeedDoesNotAdvancePendingPosition() {
+        val state = MediaSeekState()
+        state.issue(30_000L, 2_000L)
+
+        val result = state.resolve(5_000L, 2_000L, 2_500L, true, Float.NaN)
+
+        assertEquals(30_000L, result.positionMs)
+    }
+
+    @Test
+    fun playbackAdvanceSaturatesInsteadOfOverflowing() {
+        val state = MediaSeekState()
+        state.issue(Long.MAX_VALUE - 10L, 1_000L)
+
+        val result = state.resolve(0L, 0L, 1_500L, true, 4f)
+
+        assertEquals(Long.MAX_VALUE, result.positionMs)
+    }
+
+    @Test
     fun pendingSeekCanBeExplicitlyReset() {
         val state = MediaSeekState()
         state.issue(40_000L, 1_000L)
