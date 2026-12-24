@@ -51,14 +51,16 @@ if [ ! -x "${GRADLE_HOME}/bin/gradle" ]; then
 fi
 
 WRAPPER_JAR="${SCRIPT_DIR}/gradle/wrapper/gradle-wrapper.jar"
+BOOTSTRAPPED=0
 if [ ! -f "${WRAPPER_JAR}" ] || grep -q 'DYNAMICGLASS_BOOTSTRAP' "${SCRIPT_DIR}/gradlew"; then
+    BOOTSTRAPPED=1
     "${GRADLE_HOME}/bin/gradle" -p "${SCRIPT_DIR}" wrapper \
         --gradle-version "${GRADLE_VERSION}" \
         --distribution-type bin \
         --gradle-distribution-sha256-sum "${DIST_SHA256}"
 fi
 
-if [ ! -f "${WRAPPER_JAR}" ] || grep -q 'DYNAMICGLASS_BOOTSTRAP' "${SCRIPT_DIR}/gradlew"; then
+if [ "${BOOTSTRAPPED}" -eq 1 ]; then
     exec "${GRADLE_HOME}/bin/gradle" -p "${SCRIPT_DIR}" "$@"
 fi
 exec "${SCRIPT_DIR}/gradlew" "$@"
