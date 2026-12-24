@@ -1,6 +1,8 @@
 package com.example.dynamicglass
 
 import android.app.Notification
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
@@ -92,6 +94,17 @@ class NotificationAccessService : NotificationListenerService() {
                 remoteInputs = remoteInputs
             )
         }.take(2)
+        val appIcon = try {
+            notification.smallIcon?.loadDrawable(this)?.let { drawable ->
+                val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                val iconCanvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, 48, 48)
+                drawable.draw(iconCanvas)
+                bitmap
+            }
+        } catch (_: Exception) {
+            null
+        }
         return NoticeItem(
             key = sbn.key,
             appName = appName,
@@ -99,7 +112,8 @@ class NotificationAccessService : NotificationListenerService() {
             text = text,
             isCall = isCall,
             timestamp = sbn.postTime,
-            actions = actions
+            actions = actions,
+            appIcon = appIcon
         )
     }
 
