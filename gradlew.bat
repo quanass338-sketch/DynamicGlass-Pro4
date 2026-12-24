@@ -25,11 +25,9 @@ goto run
 call "%GRADLE_HOME%\bin\gradle.bat" -p "%SCRIPT_DIR%" wrapper --gradle-version "%GRADLE_VERSION%" --distribution-type bin --gradle-distribution-sha256-sum "%DIST_SHA256%"
 if errorlevel 1 exit /b 1
 
+call "%GRADLE_HOME%\bin\gradle.bat" -p "%SCRIPT_DIR%" %*
+exit /b %ERRORLEVEL%
+
 :run
-findstr /C:"DYNAMICGLASS_BOOTSTRAP" "%~f0" >nul
-if not errorlevel 1 (
-    call "%GRADLE_HOME%\bin\gradle.bat" -p "%SCRIPT_DIR%" %*
-) else (
-    call "%SCRIPT_DIR%gradlew.bat" %*
-)
+call "%SCRIPT_DIR%gradlew.bat" %*
 exit /b %ERRORLEVEL%
