@@ -38,6 +38,14 @@ data class NoticeItem(
     }
 }
 
+data class NoticeQueueSnapshot(
+    val current: NoticeItem?,
+    val currentIndex: Int,
+    val totalCount: Int,
+    val groupPosition: Int,
+    val groupSize: Int
+)
+
 object NotificationStore {
     private const val MAX_NOTICES = 15
     private val lock = Any()
@@ -189,6 +197,40 @@ object NotificationStore {
             } else false
         }
         if (changed) notifyListeners()
+    }
+
+    /**
+     * Moves the selection and returns the outgoing/incoming items under one lock.
+     * This prevents a concurrent notification update from splitting a transition
+     * across two different queue states.
+     */
+    fun moveSelection(forward: Boolean): Pair<NoticeItem?, NoticeItem?> {
+        val result = synchronized(lock) {
+            val outgoing = items.getOrNull(currentIndex)
+            if (items.size > 1) {
+                currentIndex = if (forward) {
+                    (currentIndex + 1) % items.size
+                } else {
+                    if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
+                }
+            }
+            outgoing to items.getOrNull(currentIndex)
+        }
+        if (result.first?.key != result.second?.key) notifyListeners()
+        return result
+    }
+
+    /** Returns all queue fields used by one rendered notification row from one state. */
+    fun queueSnapshot(): NoticeQueueSnapshot = synchronized(lock) {
+        clampIndexLocked()
+        val current = items.getOrNull(currentIndex)
+        if (current == null) {
+            NoticeQueueSnapshot(null, 0, 0, 0, 0)
+        } else {
+            val group = items.filter { groupKey(it) == groupKey(current) }
+            val position = group.indexOfFirst { it.key == current.key } + 1
+            NoticeQueueSnapshot(current, currentIndex, items.size, position.coerceAtLeast(1), group.size)
+        }
     }
 
     fun replaceAll(newItems: List<NoticeItem>) {
