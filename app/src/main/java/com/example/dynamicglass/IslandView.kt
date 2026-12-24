@@ -39,6 +39,8 @@ class IslandView(context: Context) : View(context) {
     private val handler = Handler(Looper.getMainLooper())
 
     private var expanded = false
+    private var expansionProgress = 0f
+    private var expansionAnimator: ValueAnimator? = null
     private var autoExpandedForCall = false
     private var phase = 0f
     private var isPaused = false
@@ -112,16 +114,14 @@ class IslandView(context: Context) : View(context) {
             when (CallStateStore.state) {
                 CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK -> {
                     if (!expanded) {
-                        expanded = true
+                        setExpandedState(true)
                         autoExpandedForCall = true
-                        requestLayout()
                     }
                 }
                 CallStateStore.State.IDLE -> {
                     if (autoExpandedForCall) {
-                        expanded = false
+                        setExpandedState(false)
                         autoExpandedForCall = false
-                        requestLayout()
                     }
                 }
             }
@@ -168,6 +168,8 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         noticeTransitionAnimator?.cancel()
         noticeTransitionAnimator = null
+        expansionAnimator?.cancel()
+        expansionAnimator = null
         super.onDetachedFromWindow()
     }
 
@@ -196,14 +198,17 @@ class IslandView(context: Context) : View(context) {
         val screenWidthDp = (resources.displayMetrics.widthPixels / density).toInt()
         val maxWidthDp = (screenWidthDp - 24).coerceAtLeast(120)
         val baseWidthDp = prefs.getInt("width_dp", 186).coerceIn(120, maxWidthDp)
-        // Expansion adds horizontal room, not a tall card.
-        val measuredWidthDp = if (expanded) {
-            (baseWidthDp + 104).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120))
-        } else {
-            baseWidthDp.coerceAtMost(maxWidthDp)
-        }
-        val measuredHeightDp = if (expanded) { if (noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE) 124 else 82 } else 38
-        setMeasuredDimension(dpInt(measuredWidthDp), dpInt(measuredHeightDp))
+        // Interpolate both axes so the compact capsule physically morphs into
+        // the wider island instead of jumping to its expanded bounds.
+        val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
+        val expandedWidthDp = (baseWidthDp + 104).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
+        val compactHeightDp = 38f
+        val expandedHeightDp = if (detailMode) 124f else 82f
+        val progress = expansionProgress.coerceIn(0f, 1f)
+        val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
+        val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
+        setMeasuredDimension(dpInt(measuredWidthDp.toInt()), dpInt(measuredHeightDp.toInt()))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -271,7 +276,20 @@ class IslandView(context: Context) : View(context) {
         canvas.drawRoundRect(capsuleRect, radius, radius, borderPaint)
 
         accentPaint.color = theme.accentColor
-        if (expanded) drawExpanded(canvas) else drawCollapsed(canvas)
+        // Cross-fade content while the capsule bounds animate, keeping both
+        // visual states clipped to the same black pill silhouette.
+        if (expansionProgress < 1f) {
+            val save = canvas.saveLayerAlpha(capsuleRect, (255f * (1f - expansionProgress)).toInt())
+            canvas.clipRect(capsuleRect)
+            drawCollapsed(canvas)
+            canvas.restoreToCount(save)
+        }
+        if (expansionProgress > 0f) {
+            val save = canvas.saveLayerAlpha(capsuleRect, (255f * expansionProgress).toInt())
+            canvas.clipRect(capsuleRect)
+            drawExpanded(canvas)
+            canvas.restoreToCount(save)
+        }
     }
 
     private fun drawCollapsed(canvas: Canvas) {
@@ -482,6 +500,23 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(noticeCanvasSave)
     }
 
+    private fun setExpandedState(targetExpanded: Boolean) {
+        if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
+        expanded = targetExpanded
+        expansionAnimator?.cancel()
+        val target = if (targetExpanded) 1f else 0f
+        expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                expansionProgress = animator.animatedValue as Float
+                requestLayout()
+                invalidate()
+            }
+            start()
+        }
+    }
+
     private fun animateNoticeChange(forward: Boolean) {
         noticeTransitionAnimator?.cancel()
         if (forward) NotificationStore.next() else NotificationStore.prev()
@@ -607,9 +642,7 @@ class IslandView(context: Context) : View(context) {
                 when (target) {
                     TouchTarget.CAPSULE -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        expanded = !expanded
-                        requestLayout()
-                        invalidate()
+                        setExpandedState(!expanded)
                     }
                     TouchTarget.MEDIA_PREV -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
