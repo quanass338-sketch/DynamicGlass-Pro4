@@ -558,7 +558,13 @@ class IslandView(context: Context) : View(context) {
                     val notice = NotificationStore.getCurrent()
                     if (notice != null) {
                         secondaryPaint.textSize = dp(9.5f)
-                        val available = (width - dp(160f)).coerceAtLeast(dp(24f))
+                        val controlsWidth = when {
+                            NotificationStore.hasUndo() -> dp(70f)
+                            notice.actions.isNotEmpty() -> dp(116f)
+                            NotificationStore.getCount() > 1 -> dp(58f)
+                            else -> dp(8f)
+                        }
+                        val available = (width - dp(44f) - controlsWidth).coerceAtLeast(dp(24f))
                         val lines = wrapText(notice.text.ifBlank { "无正文内容" }, available, secondaryPaint)
                         val maxOffset = (lines.size - 2).coerceAtLeast(0)
                         noticeDetailOffset = (noticeDetailOffset + if (dy < 0f) 2 else -2).coerceIn(0, maxOffset)
