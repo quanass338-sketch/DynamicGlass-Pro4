@@ -572,12 +572,19 @@ class IslandView(context: Context) : View(context) {
         secondaryPaint.color = withAlpha(previousSecondaryColor, alpha)
         controlPaint.color = withAlpha(previousControlColor, alpha)
         val iconRect = RectF(dp(14f), dp(54f), dp(30f), dp(70f))
-        controlPaint.alpha = alpha
-        canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
-        textPaint.textSize = dp(8f)
-        val initial = old.appName.take(1).ifBlank { "·" }
-        canvas.drawText(initial, iconRect.centerX() - textPaint.measureText(initial) / 2f,
-            iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        val oldIcon = old.appIcon
+        if (oldIcon != null && !oldIcon.isRecycled) {
+            albumArtPaint.alpha = alpha
+            canvas.drawBitmap(oldIcon, null, iconRect, albumArtPaint)
+            albumArtPaint.alpha = 255
+        } else {
+            controlPaint.alpha = alpha
+            canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
+            textPaint.textSize = dp(8f)
+            val initial = old.appName.take(1).ifBlank { "·" }
+            canvas.drawText(initial, iconRect.centerX() - textPaint.measureText(initial) / 2f,
+                iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        }
         secondaryPaint.textSize = dp(10f)
         val label = "${truncate(old.appName, 7)} · ${truncate(old.title.ifBlank { old.text }, 24)}"
         canvas.drawText(fitText(label, (width - dp(48f)).coerceAtLeast(0f), secondaryPaint),
@@ -689,6 +696,9 @@ class IslandView(context: Context) : View(context) {
                     return true
                 }
 
+                // Do not let a tap land on controls while the selected notice is
+                // visually between two items. Horizontal swipes above remain interruptible.
+                if (noticeTransitionAnimator?.isRunning == true) return true
                 if (target == TouchTarget.NONE || target != hitTest(event.x, event.y)) return true
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastClickTime < 140L) return true
