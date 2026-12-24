@@ -922,13 +922,36 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun drawControl(canvas: Canvas, rect: RectF, label: String, enabled: Boolean) {
-        controlPaint.alpha = if (enabled) 52 else 22
+        val target = when {
+            rect === prevMediaRect -> TouchTarget.MEDIA_PREV
+            rect === playMediaRect -> TouchTarget.MEDIA_PLAY
+            rect === nextMediaRect -> TouchTarget.MEDIA_NEXT
+            else -> TouchTarget.NONE
+        }
+        val pressed = enabled && pressedTarget == target
+        val save = canvas.save()
+        if (pressed) {
+            canvas.scale(0.88f, 0.88f, rect.centerX(), rect.centerY())
+        }
+        controlPaint.alpha = when {
+            !enabled -> 22
+            pressed -> 112
+            else -> 52
+        }
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, controlPaint)
+        if (pressed) {
+            dividerPaint.color = Color.argb(105, 255, 255, 255)
+            dividerPaint.style = Paint.Style.STROKE
+            dividerPaint.strokeWidth = dp(0.8f)
+            canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, dividerPaint)
+            dividerPaint.style = Paint.Style.STROKE
+        }
         val paint = if (enabled) textPaint else secondaryPaint
-        paint.textSize = dp(12f)
+        paint.textSize = dp(if (pressed) 13f else 12f)
         val x = rect.centerX() - paint.measureText(label) / 2f
         val y = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
         canvas.drawText(label, x, y, paint)
+        canvas.restoreToCount(save)
     }
 
     private fun hitTest(x: Float, y: Float): TouchTarget {
@@ -994,6 +1017,7 @@ class IslandView(context: Context) : View(context) {
                 downX = event.x
                 downY = event.y
                 pressedTarget = hitTest(event.x, event.y)
+                invalidate()
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
                     isSeekingMedia = true
                     seekStartPositionMs = MediaBridge.getCurrentPositionMs()
@@ -1020,6 +1044,7 @@ class IslandView(context: Context) : View(context) {
                     resetMediaSeekGesture()
                 }
                 pressedTarget = TouchTarget.NONE
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_UP -> {
@@ -1034,6 +1059,7 @@ class IslandView(context: Context) : View(context) {
                 }
                 val target = pressedTarget
                 pressedTarget = TouchTarget.NONE
+                invalidate()
                 val dx = event.x - downX
                 val dy = event.y - downY
 
