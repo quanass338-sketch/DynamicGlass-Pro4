@@ -489,7 +489,9 @@ class IslandView(context: Context) : View(context) {
         }
         val old = observedAlbumArt
         observedAlbumArt = next
-        if (artworkChanged) previousAlbumArt = old?.takeUnless { it.isRecycled }
+        previousAlbumArt = if (artworkChanged) old?.takeUnless { it.isRecycled } else {
+            observedAlbumArt?.takeUnless { it.isRecycled }
+        }
         albumArtTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
 
