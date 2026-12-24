@@ -47,6 +47,17 @@ internal class MediaSeekState(
         return Position(safeAdd(target, advance), nowMs.coerceAtLeast(0L))
     }
 
+    fun cancel(
+        fallbackPositionMs: Long,
+        fallbackUpdateTimeMs: Long
+    ): Position {
+        clear()
+        return Position(
+            fallbackPositionMs.coerceAtLeast(0L),
+            fallbackUpdateTimeMs.coerceAtLeast(0L)
+        )
+    }
+
     fun clear() {
         pendingPositionMs = null
         issuedAtMs = 0L
