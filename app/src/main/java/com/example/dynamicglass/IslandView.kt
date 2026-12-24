@@ -245,7 +245,7 @@ class IslandView(context: Context) : View(context) {
         val prefs = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
         val screenWidthDp = (resources.displayMetrics.widthPixels / density).toInt()
         val maxWidthDp = (screenWidthDp - 24).coerceAtLeast(120)
-        val baseWidthDp = prefs.getInt("width_dp", 186).coerceIn(120, maxWidthDp)
+        val baseWidthDp = prefs.getInt("width_dp", 132).coerceIn(120, maxWidthDp)
         // Interpolate both axes so the compact capsule physically morphs into
         // the wider island instead of jumping to its expanded bounds.
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
