@@ -131,12 +131,19 @@ class IslandView(context: Context) : View(context) {
     private var isSeekingMedia = false
     private var seekPreviewPositionMs = 0L
     private var seekStartPositionMs = 0L
+    private var seekControllerIdentity: Any? = null
+    private var seekTrackIdentity = ""
     private var hasDispatchedMediaSeek = false
     private var lastSeekDispatchAtMs = 0L
     private var transitionIncomingKey: String? = null
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            if (isSeekingMedia && !isSeekSessionCurrent()) {
+                // The media session or track changed mid-gesture. Do not send the
+                // old drag target (or its rollback) to the newly active session.
+                resetMediaSeekGesture()
+            }
             val currentNotice = NotificationStore.queueSnapshot().current
 
             // Detail mode belongs to one notification only. Close it when that
@@ -791,6 +798,22 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun currentMediaTrackIdentity(): String =
+        "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+
+    private fun isSeekSessionCurrent(): Boolean =
+        seekControllerIdentity === MediaBridge.controller &&
+            seekTrackIdentity == currentMediaTrackIdentity()
+
+    private fun resetMediaSeekGesture() {
+        isSeekingMedia = false
+        hasDispatchedMediaSeek = false
+        seekControllerIdentity = null
+        seekTrackIdentity = ""
+        pressedTarget = TouchTarget.NONE
+        invalidate()
+    }
+
     private fun updateMediaSeekPreview(x: Float, dispatch: Boolean) {
         val duration = MediaBridge.durationMs
         val span = mediaProgressRect.width()
@@ -817,6 +840,8 @@ class IslandView(context: Context) : View(context) {
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
                     isSeekingMedia = true
                     seekStartPositionMs = MediaBridge.getCurrentPositionMs()
+                    seekControllerIdentity = MediaBridge.controller
+                    seekTrackIdentity = currentMediaTrackIdentity()
                     hasDispatchedMediaSeek = false
                     lastSeekDispatchAtMs = 0L
                     updateMediaSeekPreview(event.x, dispatch = false)
@@ -832,12 +857,10 @@ class IslandView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 if (isSeekingMedia) {
                     // A canceled gesture must not leave an intermediate remote seek applied.
-                    if (hasDispatchedMediaSeek) {
+                    if (hasDispatchedMediaSeek && isSeekSessionCurrent()) {
                         MediaBridge.seekToPosition(seekStartPositionMs)
                     }
-                    isSeekingMedia = false
-                    hasDispatchedMediaSeek = false
-                    invalidate()
+                    resetMediaSeekGesture()
                 }
                 pressedTarget = TouchTarget.NONE
                 return true
@@ -845,12 +868,11 @@ class IslandView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 if (isSeekingMedia) {
                     updateMediaSeekPreview(event.x, dispatch = false)
-                    MediaBridge.seekToPosition(seekPreviewPositionMs)
-                    isSeekingMedia = false
-                    hasDispatchedMediaSeek = false
-                    pressedTarget = TouchTarget.NONE
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    invalidate()
+                    if (isSeekSessionCurrent()) {
+                        MediaBridge.seekToPosition(seekPreviewPositionMs)
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                    resetMediaSeekGesture()
                     return true
                 }
                 val target = pressedTarget
