@@ -151,6 +151,7 @@ class IslandView(context: Context) : View(context) {
         isPaused = false
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
+        callStateListener()
         invalidate()
     }
 
