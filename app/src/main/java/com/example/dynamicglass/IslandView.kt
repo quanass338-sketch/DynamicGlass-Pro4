@@ -157,6 +157,7 @@ class IslandView(context: Context) : View(context) {
                 noticeTransitionProgress = 1f
                 noticeTransitionX = 0f
             }
+            scheduleAnimationLoop()
             invalidate()
         }
     }
@@ -182,15 +183,27 @@ class IslandView(context: Context) : View(context) {
 
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (isPaused) return
+            if (isPaused || !isAttachedToWindow) return
             val theme = GlassTheme.getCurrent(context)
+            val intervalMs = when {
+                theme.isAnimated -> 80L
+                expanded && MediaBridge.isPlaying -> 50L
+                else -> return
+            }
             if (theme.isAnimated) {
                 phase = (phase + 0.045f) % (Math.PI.toFloat() * 2f)
-                invalidate()
-                handler.postDelayed(this, 80L)
-            } else {
-                handler.postDelayed(this, if (expanded && MediaBridge.isPlaying) 250L else 600L)
             }
+            invalidate()
+            handler.postDelayed(this, intervalMs)
+        }
+    }
+
+    private fun scheduleAnimationLoop() {
+        handler.removeCallbacks(animRunnable)
+        if (isPaused || !isAttachedToWindow) return
+        val theme = GlassTheme.getCurrent(context)
+        if (theme.isAnimated || (expanded && MediaBridge.isPlaying)) {
+            handler.post(animRunnable)
         }
     }
 
@@ -206,8 +219,7 @@ class IslandView(context: Context) : View(context) {
         BatteryStatusStore.addListener(stateUpdateListener)
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        scheduleAnimationLoop()
     }
 
     override fun onDetachedFromWindow() {
@@ -240,14 +252,14 @@ class IslandView(context: Context) : View(context) {
     fun resumeAnimation() {
         if (!isPaused) return
         isPaused = false
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        scheduleAnimationLoop()
         callStateListener()
         invalidate()
     }
 
     fun refreshConfig() {
         cachedTheme = null
+        scheduleAnimationLoop()
         requestLayout()
         invalidate()
     }
@@ -621,6 +633,7 @@ class IslandView(context: Context) : View(context) {
     private fun setExpandedState(targetExpanded: Boolean) {
         if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
         expanded = targetExpanded
+        scheduleAnimationLoop()
         expansionAnimator?.cancel()
         val target = if (targetExpanded) 1f else 0f
         expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
