@@ -15,6 +15,8 @@
 - MediaBridge.kt: centralized MediaController ownership, callback-generation checks, metadata/art updates, playback capabilities, safe position arithmetic, and transport controls.
 - NotificationAccessService.kt: notification synchronization and active media-session attachment.
 - BatteryStatusStore.kt: live battery percentage, charging state, temperature, voltage, best-effort power estimate, and OS-provided charge-time estimate.
+- OtpDetector.kt: conservative offline OTP extraction that requires an explicit verification-code keyword.
+- NotificationStore.kt and IslandView.kt: OTP codes are kept in the in-memory notification model and can be copied from the expanded capsule.
 - IslandService.kt: lifecycle-safe battery broadcast registration and cleanup.
 - IslandView.kt: battery state shown in the compact capsule and expanded capsule when higher-priority media/notification content is absent.
 - AndroidManifest.xml: foreground-service declarations, optional flash feature, and package-visibility queries for quick-action intents.
@@ -28,8 +30,8 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 ## Pro 5.0 implementation status
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
-- Phase 2 progress: live battery and charging snapshot is integrated into the foreground service and capsule UI.
-- Not yet implemented: notification RemoteInput/action execution, OTP parsing/copy/undo, dedicated call UI, timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
+- Phase 2 progress: live battery/charging status and conservative OTP detection with one-tap copy are integrated into the capsule.
+- Not yet implemented: notification RemoteInput/action execution, OTP delete/undo, dedicated call UI, timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
