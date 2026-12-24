@@ -2,6 +2,7 @@ package com.example.dynamicglass
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,10 +14,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.text.InputType
 import android.widget.Toast
 
 class MainActivity : Activity() {
@@ -193,6 +196,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "启动失败：${e.message}", Toast.LENGTH_LONG).show()
             }
         })
+        addFull(button("设置倒计时") { showTimerSetupDialog() })
         addFull(button("停止灵动岛服务") {
             uiHandler.removeCallbacks(verifyStartRunnable)
             startVerifyAttempts = 0
@@ -227,6 +231,32 @@ class MainActivity : Activity() {
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun showTimerSetupDialog() {
+        val input = EditText(this).apply {
+            hint = "分钟（1–1440）"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("5")
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("设置灵动岛倒计时")
+            .setMessage("计时器会在灵动岛中持续显示。")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("开始") { _, _ ->
+                val minutes = input.text?.toString()?.toLongOrNull()
+                if (minutes == null || minutes !in 1L..1440L) {
+                    Toast.makeText(this, "请输入 1–1440 分钟", Toast.LENGTH_SHORT).show()
+                } else {
+                    TimerStore.setDuration(minutes * 60_000L)
+                    TimerStore.start()
+                    notifyServiceRefresh()
+                    Toast.makeText(this, "倒计时已启动", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
     }
 
     private fun addSeek(root: LinearLayout, key: String, default: Int, min: Int, max: Int) {
