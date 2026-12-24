@@ -256,7 +256,6 @@ class IslandView(context: Context) : View(context) {
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
         val expandedWidthDp = (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
-        val detailMode = noticeDetailExpanded && NotificationStore.getCurrent()?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
         val compactHeightDp = 38f
         val expandedHeightDp = 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
@@ -517,8 +516,7 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText("复制", otpRect.right - dp(31f),
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
         } else {
-            val detailMode = noticeDetailExpanded && notice?.otpCode == null && TimerStore.state == TimerStore.State.IDLE
-            val detailProgress = if (notice != null) noticeDetailProgress.coerceIn(0f, 1f) else 0f
+            val detailProgress = if (notice != null && TimerStore.state == TimerStore.State.IDLE) noticeDetailProgress.coerceIn(0f, 1f) else 0f
             val groupPosition = queue.groupPosition to queue.groupSize
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
