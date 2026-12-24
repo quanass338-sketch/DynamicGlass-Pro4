@@ -994,7 +994,7 @@ class IslandView(context: Context) : View(context) {
         // Iterate by Unicode character boundaries rather than UTF-16 Char values.
         // This prevents emoji and supplementary characters from being split in half.
         // Explicit newlines are retained as paragraph boundaries.
-        val normalized = value.replace("\\r\\n", "\\n").replace('\\r', '\\n')
+        val normalized = value.replace("\r\n", "\n").replace('\r', '\n')
         val iterator = BreakIterator.getCharacterInstance(Locale.getDefault()).apply {
             setText(normalized)
         }
@@ -1005,7 +1005,7 @@ class IslandView(context: Context) : View(context) {
 
         while (end != BreakIterator.DONE) {
             val unit = normalized.substring(start, end)
-            if (unit == "\\n") {
+            if (unit == "\n") {
                 lines.add(line.toString())
                 line.setLength(0)
             } else {
@@ -1020,7 +1020,7 @@ class IslandView(context: Context) : View(context) {
             end = iterator.next()
         }
 
-        if (line.isNotEmpty() || lines.isEmpty() || normalized.endsWith("\\n")) {
+        if (line.isNotEmpty() || lines.isEmpty() || normalized.endsWith("\n")) {
             lines.add(line.toString())
         }
         return lines
