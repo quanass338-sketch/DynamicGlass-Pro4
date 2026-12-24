@@ -50,6 +50,7 @@ class IslandView(context: Context) : View(context) {
     private var outgoingNotice: NoticeItem? = null
     private var noticeDetailExpanded = false
     private var noticeDetailOffset = 0
+    private var noticeDetailKey: String? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -114,11 +115,23 @@ class IslandView(context: Context) : View(context) {
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            val currentNotice = NotificationStore.queueSnapshot().current
+
+            // Detail mode belongs to one notification only. Close it when that
+            // item is replaced/removed, becomes an OTP, or a timer takes priority.
+            if (noticeDetailExpanded &&
+                (TimerStore.state != TimerStore.State.IDLE ||
+                    currentNotice == null ||
+                    currentNotice.otpCode != null ||
+                    currentNotice.key != noticeDetailKey)) {
+                exitNoticeDetail()
+            }
+
             // A burst of incoming notifications can evict the selected item while
             // its transition is running. Never keep animating toward a stale key.
             val expectedKey = transitionIncomingKey
             if (expectedKey != null && noticeTransitionAnimator?.isRunning == true &&
-                NotificationStore.queueSnapshot().current?.key != expectedKey) {
+                currentNotice?.key != expectedKey) {
                 val staleAnimator = noticeTransitionAnimator
                 noticeTransitionAnimator = null
                 staleAnimator?.cancel()
@@ -557,7 +570,7 @@ class IslandView(context: Context) : View(context) {
             outgoingNotice = null
             transitionIncomingKey = null
         }
-        noticeDetailOffset = 0
+        exitNoticeDetail()
         val direction = if (forward) 1f else -1f
         noticeTransitionProgress = 0f
         noticeTransitionX = direction * dp(18f)
@@ -766,9 +779,18 @@ class IslandView(context: Context) : View(context) {
                         }
                     }
                     TouchTarget.NOTICE_DETAIL -> {
-                        noticeDetailExpanded = !noticeDetailExpanded
-                        noticeDetailOffset = 0
-                        requestLayout()
+                        if (noticeDetailExpanded) {
+                            exitNoticeDetail()
+                        } else {
+                            val currentNotice = NotificationStore.getCurrent()
+                            if (currentNotice != null && currentNotice.otpCode == null &&
+                                TimerStore.state == TimerStore.State.IDLE) {
+                                noticeDetailExpanded = true
+                                noticeDetailKey = currentNotice.key
+                                noticeDetailOffset = 0
+                                requestLayout()
+                            }
+                        }
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
                     TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
@@ -863,6 +885,15 @@ class IslandView(context: Context) : View(context) {
         } catch (_: Exception) {
             Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun exitNoticeDetail() {
+        if (!noticeDetailExpanded && noticeDetailOffset == 0 && noticeDetailKey == null) return
+        noticeDetailExpanded = false
+        noticeDetailOffset = 0
+        noticeDetailKey = null
+        requestLayout()
+        invalidate()
     }
 
     private fun noticeBodyTextWidth(): Float {
