@@ -76,9 +76,10 @@ class IslandView(context: Context) : View(context) {
     private val nextNoticeRect = RectF()
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
+    private val undoRect = RectF()
 
     private enum class TouchTarget {
-        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO
+        NONE, CAPSULE, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -206,6 +207,7 @@ class IslandView(context: Context) : View(context) {
             w - dp(12f), noticeTop + noticeButtonSize)
         firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
             secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
+        undoRect.set(w - dp(66f), dp(48f), w - dp(12f), dp(70f))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -324,6 +326,15 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, dp(14f), dp(65f), secondaryPaint)
         }
 
+        if (NotificationStore.hasUndo()) {
+            controlPaint.alpha = 88
+            canvas.drawRoundRect(undoRect, dp(11f), dp(11f), controlPaint)
+            secondaryPaint.textSize = dp(9f)
+            val undoLabel = "撤销隐藏"
+            canvas.drawText(undoLabel, undoRect.centerX() - secondaryPaint.measureText(undoLabel) / 2f,
+                undoRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
+        }
+
         val actions = notice?.actions.orEmpty()
         if (actions.isNotEmpty()) {
             drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
@@ -370,6 +381,7 @@ class IslandView(context: Context) : View(context) {
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && NotificationStore.getCount() > 1 &&
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
+            undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
             firstActionRect.contains(x, y) && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
             secondActionRect.contains(x, y) && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
@@ -394,6 +406,21 @@ class IslandView(context: Context) : View(context) {
                 pressedTarget = TouchTarget.NONE
                 val dx = event.x - downX
                 val dy = event.y - downY
+
+                // Swipe up hides only the current island preview; the OS notification remains.
+                if (expanded && -dy > dp(34f) && -dy > abs(dx) &&
+                    NotificationStore.getCurrent() != null) {
+                    NotificationStore.dismissCurrent()
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    Toast.makeText(context, "已从灵动岛隐藏通知，可点击撤销", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+                // Swipe down restores the most recently hidden preview.
+                if (expanded && dy > dp(34f) && dy > abs(dx) && NotificationStore.hasUndo()) {
+                    NotificationStore.undoDismiss()
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    return true
+                }
 
                 // Horizontal swipes cycle notifications while expanded.
                 if (expanded && abs(dx) > dp(34f) && abs(dx) > abs(dy) &&
@@ -439,6 +466,7 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.NOTICE_NEXT -> NotificationStore.next()
                     TouchTarget.ACTION_ONE -> executeNoticeAction(0)
                     TouchTarget.ACTION_TWO -> executeNoticeAction(1)
+                    TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()
                     TouchTarget.NONE -> Unit
                 }
                 invalidate()
