@@ -7,7 +7,7 @@
 ## Integrated source
 
 - GlassTheme.kt: four themes and centralized preference keys.
-- NotificationStore.kt: thread-safe in-memory notification list, bounded to 15 entries, with listener updates and navigation.
+- NotificationStore.kt: thread-safe in-memory notification list, bounded to 15 entries, with listener updates, navigation, local hide and undo.
 - QuickActionsHelper.kt: settings, clock, calendar, camera, and rear-flashlight actions; torch callback ownership is guarded.
 - IslandView.kt: glass rendering, animated Aurora theme, notification cards, media controls, quick actions, safe width clamping, and touch-target validation.
 - MainActivity.kt: permission/status display, theme selection, width setting, service start/stop, and refresh handling.
@@ -31,8 +31,8 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 ## Pro 5.0 implementation status
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
-- Phase 2 progress: live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
-- Not yet implemented: notification RemoteInput inline reply, notification swipe dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
+- Phase 2 progress: local notification swipe-to-hide and undo (does not dismiss the Android system notification), live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
+- Not yet implemented: notification RemoteInput inline reply, system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
