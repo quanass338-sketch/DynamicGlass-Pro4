@@ -1,6 +1,10 @@
 package com.example.dynamicglass
 
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.app.AlertDialog
+import android.app.RemoteInput
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Canvas
@@ -14,6 +18,9 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Toast
+import android.widget.EditText
+import android.text.InputType
+import android.view.WindowManager
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -479,11 +486,73 @@ class IslandView(context: Context) : View(context) {
 
     private fun executeNoticeAction(index: Int) {
         val action = NotificationStore.getCurrent()?.actions?.getOrNull(index) ?: return
+        if (action.requiresReply && action.remoteInputs.isNotEmpty()) {
+            showInlineReply(action)
+            return
+        }
         try {
             action.pendingIntent.send()
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
             Toast.makeText(context, "通知操作已失效，请重新通知", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showInlineReply(action: NoticeAction) {
+        val remoteInput = action.remoteInputs.firstOrNull() ?: return
+        val choices = remoteInput.choices
+        if (!remoteInput.allowFreeFormInput && !choices.isNullOrEmpty()) {
+            AlertDialog.Builder(context)
+                .setTitle("选择回复")
+                .setItems(choices) { _, which -> sendRemoteReply(action, remoteInput, choices[which]) }
+                .setNegativeButton("取消", null)
+                .create()
+                .also { dialog ->
+                    dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    dialog.show()
+                }
+            return
+        }
+
+        val input = EditText(context).apply {
+            hint = remoteInput.label?.toString()?.ifBlank { "输入回复内容" } ?: "输入回复内容"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(false)
+            maxLines = 4
+        }
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("回复通知")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("发送", null)
+            .create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text?.toString()?.trim().orEmpty()
+                if (value.isNotEmpty()) {
+                    sendRemoteReply(action, remoteInput, value)
+                    dialog.dismiss()
+                } else {
+                    input.error = "请输入回复内容"
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun sendRemoteReply(action: NoticeAction, remoteInput: RemoteInput, value: CharSequence) {
+        try {
+            val fillInIntent = Intent()
+            val results = Bundle().apply {
+                putCharSequence(remoteInput.resultKey, value)
+            }
+            RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
+            action.pendingIntent.send(context, 0, fillInIntent)
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            Toast.makeText(context, "回复已发送", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
         }
     }
 
