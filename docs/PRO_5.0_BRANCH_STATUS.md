@@ -13,7 +13,7 @@
 - MainActivity.kt: permission/status display, theme selection, width setting, service start/stop, and refresh handling.
 - IslandService.kt: foreground overlay lifecycle, lock-screen visibility handling, configuration refresh, and resource cleanup.
 - MediaBridge.kt: centralized MediaController ownership, callback-generation checks, metadata/art updates, playback capabilities, safe position arithmetic, and transport controls.
-- NotificationAccessService.kt: notification synchronization and active media-session attachment.
+- NotificationAccessService.kt: notification synchronization, active media-session attachment, and extraction of up to two ordinary notification action buttons (RemoteInput reply actions are intentionally deferred).
 - BatteryStatusStore.kt: live battery percentage, charging state, temperature, voltage, best-effort power estimate, and OS-provided charge-time estimate.
 - OtpDetector.kt: conservative offline OTP extraction that requires an explicit verification-code keyword.
 - CallStateStore.kt: Android TelephonyCallback-based incoming/active/idle call-state observer; it does not read caller IDs, phone numbers, contacts, or call audio.
@@ -31,8 +31,8 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 ## Pro 5.0 implementation status
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
-- Phase 2 progress: live battery/charging status, conservative OTP detection with one-tap copy, and call-state detection with automatic capsule expansion are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
-- Not yet implemented: notification RemoteInput/action execution, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
+- Phase 2 progress: live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
+- Not yet implemented: notification RemoteInput inline reply, notification swipe dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
 ## Known limitations to validate
