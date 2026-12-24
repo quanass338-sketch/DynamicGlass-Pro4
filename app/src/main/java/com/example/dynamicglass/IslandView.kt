@@ -273,7 +273,7 @@ class IslandView(context: Context) : View(context) {
      */
     private fun notificationControlsWidth(notice: NoticeItem?, count: Int): Float = when {
         NotificationStore.hasUndo() -> dp(70f)
-        notice?.actions?.size ?: 0 > 1 -> dp(116f)
+        (notice?.actions?.size ?: 0) > 1 -> dp(116f)
         notice?.actions?.isNotEmpty() == true -> dp(62f)
         count > 1 -> dp(82f)
         else -> dp(8f)
