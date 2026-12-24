@@ -267,6 +267,18 @@ class IslandView(context: Context) : View(context) {
         updateControlRects(w.toFloat())
     }
 
+    /**
+     * Shared trailing-space calculation for notification text and its controls.
+     * Keep this in sync with the actual action/undo/navigation hit targets.
+     */
+    private fun notificationControlsWidth(notice: NoticeItem?, count: Int): Float = when {
+        NotificationStore.hasUndo() -> dp(70f)
+        notice?.actions?.size ?: 0 > 1 -> dp(116f)
+        notice?.actions?.isNotEmpty() == true -> dp(62f)
+        count > 1 -> dp(82f)
+        else -> dp(8f)
+    }
+
     private fun updateControlRects(w: Float) {
         val buttonSize = dp(28f)
         val top = dp(7f)
@@ -286,21 +298,26 @@ class IslandView(context: Context) : View(context) {
             nextNoticeRect.left - dp(4f), noticeTop + noticeButtonSize)
         val actionWidth = dp(50f)
         val actionGap = dp(5f)
+        val detailNotice = NotificationStore.getCurrent()
+        val detailActions = if (NotificationStore.hasUndo() || TimerStore.state != TimerStore.State.IDLE) {
+            emptyList()
+        } else {
+            detailNotice?.actions.orEmpty()
+        }
         secondActionRect.set(w - dp(12f) - actionWidth, noticeTop,
             w - dp(12f), noticeTop + noticeButtonSize)
-        firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
-            secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
+        if (detailActions.size <= 1) {
+            // A single action is right-aligned; do not leave an unused button slot.
+            firstActionRect.set(secondActionRect)
+        } else {
+            firstActionRect.set(secondActionRect.left - actionGap - actionWidth, noticeTop,
+                secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
+        }
         undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
         appIconRect.set(dp(14f), if (detailMode) dp(78f) else dp(54f), dp(28f), if (detailMode) dp(92f) else dp(68f))
-        val detailNotice = NotificationStore.getCurrent()
-        val detailControlsWidth = when {
-            NotificationStore.hasUndo() -> dp(70f)
-            detailNotice?.actions?.isNotEmpty() == true -> dp(116f)
-            NotificationStore.getCount() > 1 -> dp(58f)
-            else -> dp(8f)
-        }
+        val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
         noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, if (detailMode) dp(122f) else dp(73f))
         albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
@@ -517,7 +534,7 @@ class IslandView(context: Context) : View(context) {
                         appIconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
                 }
             }
-            val controlsWidth = when { NotificationStore.hasUndo() -> dp(70f); notice?.actions?.isNotEmpty() == true -> dp(116f); count > 1 -> dp(58f); else -> dp(8f) }
+            val controlsWidth = notificationControlsWidth(notice, count)
             val textStart = if (notice != null) dp(36f) else dp(14f)
             val textWidth = (width - textStart - controlsWidth - dp(8f)).coerceAtLeast(0f)
             if (detailMode && notice != null) {
