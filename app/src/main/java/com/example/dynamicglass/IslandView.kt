@@ -29,6 +29,7 @@ class IslandView(context: Context) : View(context) {
     private val handler = Handler(Looper.getMainLooper())
 
     private var expanded = false
+    private var autoExpandedForCall = false
     private var phase = 0f
     private var isPaused = false
     private var lastClickTime = 0L
@@ -80,6 +81,27 @@ class IslandView(context: Context) : View(context) {
 
     private var pressedTarget = TouchTarget.NONE
     private val stateUpdateListener: () -> Unit = { if (!isPaused) invalidate() }
+    private val callStateListener: () -> Unit = {
+        if (!isPaused) {
+            when (CallStateStore.state) {
+                CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK -> {
+                    if (!expanded) {
+                        expanded = true
+                        autoExpandedForCall = true
+                        requestLayout()
+                    }
+                }
+                CallStateStore.State.IDLE -> {
+                    if (autoExpandedForCall) {
+                        expanded = false
+                        autoExpandedForCall = false
+                        requestLayout()
+                    }
+                }
+            }
+            invalidate()
+        }
+    }
 
     private val animRunnable = object : Runnable {
         override fun run() {
@@ -105,6 +127,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
         BatteryStatusStore.addListener(stateUpdateListener)
+        CallStateStore.addListener(callStateListener)
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
     }
@@ -113,6 +136,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
+        CallStateStore.removeListener(callStateListener)
         handler.removeCallbacks(animRunnable)
         super.onDetachedFromWindow()
     }
@@ -201,6 +225,7 @@ class IslandView(context: Context) : View(context) {
         val hasMedia = MediaBridge.hasActiveSession
         val battery = BatteryStatusStore.snapshot()
         val label = when {
+            CallStateStore.state != CallStateStore.State.IDLE -> CallStateStore.displayLabel()
             hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
             notice?.otpCode != null -> "验证码 · ${notice.otpCode}"
             notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
@@ -237,10 +262,13 @@ class IslandView(context: Context) : View(context) {
     private fun drawExpanded(canvas: Canvas) {
         val mediaActive = MediaBridge.hasActiveSession
         val mediaTitle = when {
+            CallStateStore.state != CallStateStore.State.IDLE -> CallStateStore.displayLabel()
             mediaActive && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 22)
             else -> "未在播放"
         }
-        val artist = if (mediaActive && MediaBridge.artist.isNotBlank()) {
+        val artist = if (CallStateStore.state != CallStateStore.State.IDLE) {
+            if (CallStateStore.state == CallStateStore.State.RINGING) "系统来电状态" else "系统通话状态"
+        } else if (mediaActive && MediaBridge.artist.isNotBlank()) {
             truncate(MediaBridge.artist, 25)
         } else if (mediaActive) {
             if (MediaBridge.isPlaying) "正在播放" else "已暂停"
