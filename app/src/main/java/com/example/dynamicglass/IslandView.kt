@@ -110,7 +110,26 @@ class IslandView(context: Context) : View(context) {
     }
 
     private var pressedTarget = TouchTarget.NONE
-    private val stateUpdateListener: () -> Unit = { if (!isPaused) invalidate() }
+    private var transitionIncomingKey: String? = null
+
+    private val stateUpdateListener: () -> Unit = {
+        if (!isPaused) {
+            // A burst of incoming notifications can evict the selected item while
+            // its transition is running. Never keep animating toward a stale key.
+            val expectedKey = transitionIncomingKey
+            if (expectedKey != null && noticeTransitionAnimator?.isRunning == true &&
+                NotificationStore.queueSnapshot().current?.key != expectedKey) {
+                val staleAnimator = noticeTransitionAnimator
+                noticeTransitionAnimator = null
+                staleAnimator?.cancel()
+                outgoingNotice = null
+                transitionIncomingKey = null
+                noticeTransitionProgress = 1f
+                noticeTransitionX = 0f
+            }
+            invalidate()
+        }
+    }
     private val callStateListener: () -> Unit = {
         if (!isPaused) {
             when (CallStateStore.state) {
@@ -168,9 +187,11 @@ class IslandView(context: Context) : View(context) {
         TimerStore.removeListener(stateUpdateListener)
         CallStateStore.removeListener(callStateListener)
         handler.removeCallbacks(animRunnable)
-        noticeTransitionAnimator?.cancel()
+        val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
+        detachedTransition?.cancel()
         outgoingNotice = null
+        transitionIncomingKey = null
         noticeTransitionProgress = 1f
         expansionAnimator?.cancel()
         expansionAnimator = null
@@ -531,7 +552,11 @@ class IslandView(context: Context) : View(context) {
         noticeTransitionAnimator?.cancel()
         val (outgoing, incoming) = NotificationStore.moveSelection(forward)
         outgoingNotice = outgoing
-        if (outgoing?.key == incoming?.key) outgoingNotice = null
+        transitionIncomingKey = incoming?.key
+        if (outgoing?.key == incoming?.key) {
+            outgoingNotice = null
+            transitionIncomingKey = null
+        }
         noticeDetailOffset = 0
         val direction = if (forward) 1f else -1f
         noticeTransitionProgress = 0f
@@ -548,6 +573,7 @@ class IslandView(context: Context) : View(context) {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     if (noticeTransitionAnimator === this@apply) {
                         outgoingNotice = null
+                        transitionIncomingKey = null
                         noticeTransitionProgress = 1f
                         noticeTransitionX = 0f
                         invalidate()
