@@ -26,7 +26,8 @@ data class NoticeItem(
     val timestamp: Long,
     val otpCode: String? = OtpDetector.extract("$title $text"),
     val actions: List<NoticeAction> = emptyList(),
-    val appIcon: Bitmap? = null
+    val appIcon: Bitmap? = null,
+    val packageName: String = ""
 ) {
     fun formattedTime(): String {
         return try {
@@ -91,7 +92,7 @@ object NotificationStore {
         synchronized(lock) {
             items.removeAll { it.key == sanitized.key }
             items.add(0, sanitized)
-            items.sortByDescending { it.timestamp }
+            sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
             currentIndex = 0
         }
@@ -117,7 +118,8 @@ object NotificationStore {
             val item = recentlyDismissed ?: return@synchronized false
             recentlyDismissed = null
             items.removeAll { it.key == item.key }
-            items.add(0, item)
+            items.add(item)
+            sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
             currentIndex = 0
             true
@@ -153,6 +155,13 @@ object NotificationStore {
     fun getAll(): List<NoticeItem> = synchronized(lock) { items.toList() }
     fun getCount(): Int = synchronized(lock) { items.size }
 
+    fun currentAppGroupPosition(): Pair<Int, Int> = synchronized(lock) {
+        val current = items.getOrNull(currentIndex) ?: return@synchronized 0 to 0
+        val group = items.filter { groupKey(it) == groupKey(current) }
+        val position = group.indexOfFirst { it.key == current.key } + 1
+        position.coerceAtLeast(1) to group.size
+    }
+
     fun getCurrent(): NoticeItem? = synchronized(lock) {
         if (items.isEmpty()) return null
         clampIndexLocked()
@@ -181,17 +190,29 @@ object NotificationStore {
 
     fun replaceAll(newItems: List<NoticeItem>) {
         val cleaned = newItems.mapNotNull { sanitize(it) }
-            .sortedByDescending { it.timestamp }
             .distinctBy { it.key }
+            .sortedByDescending { it.timestamp }
             .take(MAX_NOTICES)
         synchronized(lock) {
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)
+            sortGroupedLocked()
             currentIndex = 0
             clampIndexLocked()
         }
         notifyListeners()
+    }
+
+    private fun groupKey(item: NoticeItem): String =
+        item.packageName.ifBlank { item.appName }.ifBlank { item.key }
+
+    private fun sortGroupedLocked() {
+        val groups = items.groupBy { groupKey(it) }
+            .values
+            .sortedByDescending { group -> group.maxOfOrNull { it.timestamp } ?: 0L }
+        items.clear()
+        groups.forEach { group -> items.addAll(group.sortedByDescending { it.timestamp }) }
     }
 
     private fun clampIndexLocked() {
