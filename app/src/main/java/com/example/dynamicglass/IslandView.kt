@@ -100,6 +100,7 @@ class IslandView(context: Context) : View(context) {
         super.onAttachedToWindow()
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
+        BatteryStatusStore.addListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
     }
@@ -107,6 +108,7 @@ class IslandView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
+        BatteryStatusStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
         super.onDetachedFromWindow()
     }
@@ -192,9 +194,12 @@ class IslandView(context: Context) : View(context) {
     private fun drawCollapsed(canvas: Canvas) {
         val notice = NotificationStore.getCurrent()
         val hasMedia = MediaBridge.hasActiveSession
+        val battery = BatteryStatusStore.snapshot()
         val label = when {
             hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
             notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
+            battery != null && battery.charging -> "充电中 · ${battery.levelPercent}%"
+            battery != null -> "电量 ${battery.levelPercent}%"
             else -> "DynamicGlass"
         }
 
@@ -253,8 +258,10 @@ class IslandView(context: Context) : View(context) {
         // Bottom row: one notification preview, not a separate rectangular card.
         val notice = NotificationStore.getCurrent()
         val count = NotificationStore.getCount()
+        val battery = BatteryStatusStore.snapshot()
         val noticeLabel = if (notice == null) {
-            if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
+            battery?.detailLabel()
+                ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
         } else {
             "${truncate(notice.appName, 7)} · ${truncate(notice.title.ifBlank { notice.text }, 24)}"
         }
