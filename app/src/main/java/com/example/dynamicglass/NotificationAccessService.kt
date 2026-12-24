@@ -20,8 +20,8 @@ class NotificationAccessService : NotificationListenerService() {
     // Invalidates asynchronous reads that began during an earlier listener lifecycle.
     private var lifecycleGeneration = 0L
 
-    // Invalidates an active-notification snapshot if a live notification event arrives.
-    private var notificationRevision = 0L
+    // Revision gate prevents an active-notification snapshot from overwriting live events.
+    private val notificationSnapshotGate = NotificationSnapshotGate()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -49,7 +49,7 @@ class NotificationAccessService : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            notificationRevision++
+            notificationSnapshotGate.onNotificationPosted()
             lifecycleGeneration
         }
         val item = processNotification(sbn)
@@ -66,7 +66,7 @@ class NotificationAccessService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            notificationRevision++
+            notificationSnapshotGate.onNotificationRemoved()
             NotificationStore.removeByKey(sbn.key)
         }
         refreshMediaController()
@@ -117,7 +117,7 @@ class NotificationAccessService : NotificationListenerService() {
     private fun syncActiveNotifications() {
         val requestState = synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            lifecycleGeneration to notificationRevision
+            notificationSnapshotGate.beginSnapshot(lifecycleGeneration)
         }
         try {
             val list = activeNotifications
@@ -127,8 +127,11 @@ class NotificationAccessService : NotificationListenerService() {
                 .orEmpty()
             synchronized(lifecycleLock) {
                 if (listenerConnected &&
-                    lifecycleGeneration == requestState.first &&
-                    notificationRevision == requestState.second
+                    notificationSnapshotGate.canApply(
+                        token = requestState,
+                        currentLifecycleGeneration = lifecycleGeneration,
+                        listenerConnected = listenerConnected
+                    )
                 ) {
                     NotificationStore.replaceAll(list)
                 }
