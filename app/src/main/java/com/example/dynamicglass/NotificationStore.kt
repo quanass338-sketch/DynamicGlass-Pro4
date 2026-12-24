@@ -1,11 +1,18 @@
 package com.example.dynamicglass
 
+import android.app.PendingIntent
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+
+data class NoticeAction(
+    val label: String,
+    val pendingIntent: PendingIntent,
+    val requiresReply: Boolean = false
+)
 
 data class NoticeItem(
     val key: String,
@@ -14,7 +21,8 @@ data class NoticeItem(
     val text: String,
     val isCall: Boolean,
     val timestamp: Long,
-    val otpCode: String? = OtpDetector.extract("$title $text")
+    val otpCode: String? = OtpDetector.extract("$title $text"),
+    val actions: List<NoticeAction> = emptyList()
 ) {
     fun formattedTime(): String {
         return try {
@@ -70,7 +78,7 @@ object NotificationStore {
         val safeTitle = item.title.replace("\n", " ").replace("\r", " ").trim().take(120)
         val safeText = item.text.replace("\n", " ").replace("\r", " ").trim().take(240)
         val safeApp = item.appName.replace("\n", " ").replace("\r", " ").trim().take(40)
-        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract("$safeTitle $safeText"))
+        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract("$safeTitle $safeText"), actions = item.actions.take(2))
     }
 
     fun addOrUpdate(item: NoticeItem) {
