@@ -127,6 +127,9 @@ class IslandView(context: Context) : View(context) {
     private var previousAlbumArt: android.graphics.Bitmap? = null
     private var albumArtTransitionProgress = 1f
     private var albumArtTransitionAnimator: ValueAnimator? = null
+    private var observedMediaTextIdentity = "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+    private var previousMediaTitle: String? = null
+    private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
         NONE, CAPSULE, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
@@ -265,6 +268,9 @@ class IslandView(context: Context) : View(context) {
         albumArtTransitionAnimator = null
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
+        observedMediaTextIdentity = mediaTextIdentity()
+        previousMediaTitle = null
+        previousMediaArtist = null
         albumArtTransitionProgress = 1f
         super.onDetachedFromWindow()
     }
@@ -466,18 +472,31 @@ class IslandView(context: Context) : View(context) {
      * Start a transition only when the actual bitmap reference changes.
      * Playback-position callbacks therefore cannot restart the animation.
      */
+    private fun mediaTextIdentity(): String =
+        "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+
     private fun syncAlbumArtTransition() {
         val next = MediaBridge.albumArt
-        if (next === observedAlbumArt) return
+        val nextTextIdentity = mediaTextIdentity()
+        val artworkChanged = next !== observedAlbumArt
+        val textChanged = nextTextIdentity != observedMediaTextIdentity
+        if (!artworkChanged && !textChanged) return
 
+        if (textChanged) {
+            previousMediaTitle = MediaBridge.title.takeIf { it.isNotBlank() }
+            previousMediaArtist = MediaBridge.artist
+            observedMediaTextIdentity = nextTextIdentity
+        }
         val old = observedAlbumArt
         observedAlbumArt = next
-        previousAlbumArt = old?.takeUnless { it.isRecycled }
+        if (artworkChanged) previousAlbumArt = old?.takeUnless { it.isRecycled }
         albumArtTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
 
         if (!isAttachedToWindow || isPaused) {
             previousAlbumArt = null
+            previousMediaTitle = null
+            previousMediaArtist = null
             albumArtTransitionProgress = 1f
             return
         }
@@ -494,6 +513,8 @@ class IslandView(context: Context) : View(context) {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     if (albumArtTransitionAnimator === this@apply) {
                         previousAlbumArt = null
+                        previousMediaTitle = null
+                        previousMediaArtist = null
                         albumArtTransitionAnimator = null
                         albumArtTransitionProgress = 1f
                         invalidate()
@@ -574,15 +595,37 @@ class IslandView(context: Context) : View(context) {
         }
         textPaint.textSize = dp(11.5f)
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
-        canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), dp(20f), textPaint)
+        val titleBaseline = dp(20f)
+        val textProgress = albumArtTransitionProgress.coerceIn(0f, 1f)
+        val oldTitle = previousMediaTitle
+        if (!callDominant && oldTitle != null && textProgress < 1f) {
+            textPaint.alpha = (255f * (1f - textProgress)).toInt().coerceIn(0, 255)
+            canvas.drawText(fitText(truncate(oldTitle, 22), mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
+            textPaint.alpha = (255f * textProgress).toInt().coerceIn(0, 255)
+            canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
+            textPaint.alpha = 255
+        } else {
+            canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
+        }
         secondaryPaint.textSize = dp(9.5f)
         val secondaryMediaText = if (isSeekingMedia && MediaBridge.durationMs > 0L) {
             "${formatMediaTime(seekPreviewPositionMs)} / ${formatMediaTime(MediaBridge.durationMs)}"
         } else {
             artist
         }
-        canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
-            dp(50f), dp(32f), secondaryPaint)
+        val oldArtist = previousMediaArtist
+        if (!callDominant && !isSeekingMedia && oldArtist != null && textProgress < 1f) {
+            secondaryPaint.alpha = (255f * (1f - textProgress)).toInt().coerceIn(0, 255)
+            canvas.drawText(fitText(truncate(oldArtist, 25), mediaTextWidth, secondaryPaint),
+                dp(50f), dp(32f), secondaryPaint)
+            secondaryPaint.alpha = (255f * textProgress).toInt().coerceIn(0, 255)
+            canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
+                dp(50f), dp(32f), secondaryPaint)
+            secondaryPaint.alpha = 255
+        } else {
+            canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
+                dp(50f), dp(32f), secondaryPaint)
+        }
 
         if (!callDominant) {
             val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
