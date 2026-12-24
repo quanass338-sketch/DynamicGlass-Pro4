@@ -357,6 +357,8 @@ object MediaBridge {
         runOnMain {
             val c = controller ?: return@runOnMain
             if (!canSeek) return@runOnMain
+            val previousPosition = positionMs
+            val previousUpdateTime = lastPositionUpdateTime
             try {
                 val target = if (durationMs > 0L) targetPositionMs.coerceIn(0L, durationMs) else targetPositionMs.coerceAtLeast(0L)
                 val now = SystemClock.elapsedRealtime()
@@ -367,6 +369,9 @@ object MediaBridge {
                 c.transportControls.seekTo(target)
             } catch (e: Exception) {
                 pendingSeek.clear()
+                positionMs = previousPosition
+                lastPositionUpdateTime = previousUpdateTime
+                notifyListenersNow()
                 Log.w(TAG, "seekToPosition failed", e)
             }
         }
@@ -374,14 +379,11 @@ object MediaBridge {
 
     fun seekBy(deltaMs: Long) {
         runOnMain {
-            val c = controller ?: return@runOnMain
-            if (!canSeek) return@runOnMain
-            try {
-                val targetRaw = safeAdd(getCurrentPositionMs(), deltaMs)
-                val target = if (durationMs > 0L) targetRaw.coerceIn(0L, durationMs)
-                    else targetRaw.coerceAtLeast(0L)
-                c.transportControls.seekTo(target)
-            } catch (e: Exception) { Log.w(TAG, "seekBy failed", e) }
+            if (controller == null || !canSeek) return@runOnMain
+            val targetRaw = safeAdd(getCurrentPositionMs(), deltaMs)
+            val target = if (durationMs > 0L) targetRaw.coerceIn(0L, durationMs)
+                else targetRaw.coerceAtLeast(0L)
+            seekToPosition(target)
         }
     }
 }
