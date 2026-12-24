@@ -3,7 +3,6 @@ package com.example.dynamicglass
 import android.app.Notification
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaSessionManager
@@ -13,41 +12,59 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 
 class NotificationAccessService : NotificationListenerService() {
+    @Volatile
+    private var listenerConnected = false
+
     override fun onListenerConnected() {
         super.onListenerConnected()
+        listenerConnected = true
         NotificationStore.isPermissionGranted = true
         refreshMediaController()
         syncActiveNotifications()
     }
 
     override fun onListenerDisconnected() {
-        super.onListenerDisconnected()
+        listenerConnected = false
         NotificationStore.isPermissionGranted = false
+        NotificationStore.clearAll()
         MediaBridge.attach(null)
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (!listenerConnected || sbn.packageName == packageName) return
         processNotification(sbn)?.let { NotificationStore.addOrUpdate(it) }
         refreshMediaController()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (!listenerConnected) return
         NotificationStore.removeByKey(sbn.key)
         refreshMediaController()
     }
 
+    override fun onDestroy() {
+        listenerConnected = false
+        NotificationStore.isPermissionGranted = false
+        NotificationStore.clearAll()
+        MediaBridge.attach(null)
+        super.onDestroy()
+    }
+
     private fun refreshMediaController() {
+        if (!listenerConnected) return
         try {
             val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
             val activeList = sessions.getActiveSessions(
                 ComponentName(this, NotificationAccessService::class.java)
             )
+            if (!listenerConnected) return
             val active = activeList.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
             MediaBridge.attach(active)
         } catch (e: SecurityException) {
+            if (!listenerConnected) return
             NotificationStore.isPermissionGranted = false
             MediaBridge.attach(null)
             Log.w(TAG, "Notification access not granted", e)
@@ -57,13 +74,14 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun syncActiveNotifications() {
+        if (!listenerConnected) return
         try {
             val list = activeNotifications
                 ?.filter { it.packageName != packageName }
                 ?.mapNotNull { processNotification(it) }
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
-            NotificationStore.replaceAll(list)
+            if (listenerConnected) NotificationStore.replaceAll(list)
         } catch (e: Exception) {
             Log.w(TAG, "Unable to synchronize active notifications", e)
         }
