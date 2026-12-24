@@ -115,6 +115,71 @@ class NotificationStoreTest {
         assertEquals(listOf("replacement"), NotificationStore.getAll().map { it.key })
     }
 
+
+    @Test
+    fun removeByKey_preservesSelectionWhenAnotherNoticeIsRemoved() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.removeByKey("first")
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun removeByKey_movesToValidNeighborWhenSelectedNoticeIsRemoved() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.removeByKey("selected")
+
+        assertEquals("last", NotificationStore.getCurrent()?.key)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun replaceAll_preservesSelectionByKeyWhenPossible() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.replaceAll(
+            listOf(
+                notice("newer", timestamp = 500L),
+                notice("selected", title = "Refreshed", timestamp = 100L)
+            )
+        )
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Refreshed", NotificationStore.getCurrent()?.title)
+    }
+
+    @Test
+    fun addOrUpdate_ignoresBlankKeys() {
+        NotificationStore.addOrUpdate(notice("   ", timestamp = 100L))
+
+        assertEquals(0, NotificationStore.getCount())
+        assertNull(NotificationStore.getCurrent())
+    }
+
     private fun notice(
         key: String,
         title: String = key,
