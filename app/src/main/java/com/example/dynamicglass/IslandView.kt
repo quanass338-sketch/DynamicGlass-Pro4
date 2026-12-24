@@ -257,15 +257,15 @@ class IslandView(context: Context) : View(context) {
         val notice = NotificationStore.getCurrent()
         val hasMedia = MediaBridge.hasActiveSession
         val battery = BatteryStatusStore.snapshot()
-        val label = when {
-            CallStateStore.state != CallStateStore.State.IDLE -> CallStateStore.displayLabel()
-            TimerStore.state != TimerStore.State.IDLE -> "计时 " + TimerStore.formattedRemaining()
-            hasMedia && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 18)
-            notice?.otpCode != null -> "验证码 · ${notice.otpCode}"
-            notice != null && notice.title.isNotBlank() -> truncate(notice.title, 18)
-            battery != null && battery.charging -> "充电中 · ${battery.levelPercent}%"
-            battery != null -> "电量 ${battery.levelPercent}%"
-            else -> "DynamicGlass"
+        val label = when (IslandActivityScheduler.primaryActivity()) {
+            IslandActivityScheduler.Activity.CALL -> CallStateStore.displayLabel()
+            IslandActivityScheduler.Activity.TIMER -> "计时 " + TimerStore.formattedRemaining()
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA -> if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 18) else "媒体播放"
+            IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
+            IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
+            IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
+            IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
         }
 
         // A small live indicator replaces the old centered product-name label.
@@ -294,13 +294,10 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun drawExpanded(canvas: Canvas) {
-        val mediaActive = MediaBridge.hasActiveSession
-        val mediaTitle = when {
-            CallStateStore.state != CallStateStore.State.IDLE -> CallStateStore.displayLabel()
-            mediaActive && MediaBridge.title.isNotBlank() -> truncate(MediaBridge.title, 22)
-            else -> "未在播放"
-        }
-        val artist = if (CallStateStore.state != CallStateStore.State.IDLE) {
+        val callDominant = IslandActivityScheduler.isCallDominant()
+        val mediaActive = MediaBridge.hasActiveSession && !callDominant
+        val mediaTitle = if (callDominant) CallStateStore.displayLabel() else if (mediaActive && MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 22) else "未在播放"
+        val artist = if (callDominant) {
             if (CallStateStore.state == CallStateStore.State.RINGING) "系统来电状态" else "系统通话状态"
         } else if (mediaActive && MediaBridge.artist.isNotBlank()) {
             truncate(MediaBridge.artist, 25)
@@ -310,44 +307,53 @@ class IslandView(context: Context) : View(context) {
             "点击胶囊可收起"
         }
 
-        // Top row: album artwork, metadata, transport controls and a live seek bar.
-        val albumArt = MediaBridge.albumArt
-        if (albumArt != null && !albumArt.isRecycled) {
-            albumArtClip.reset()
-            albumArtClip.addRoundRect(albumArtRect, dp(7f), dp(7f), Path.Direction.CW)
-            val save = canvas.save()
-            canvas.clipPath(albumArtClip)
-            canvas.drawBitmap(albumArt, null, albumArtRect, albumArtPaint)
-            canvas.restoreToCount(save)
-        } else {
+        // Calls own the primary row; media controls are suppressed until the call ends.
+        if (callDominant) {
             controlPaint.alpha = 100
             canvas.drawRoundRect(albumArtRect, dp(7f), dp(7f), controlPaint)
             textPaint.textSize = dp(16f)
-            canvas.drawText("♫", albumArtRect.centerX() - textPaint.measureText("♫") / 2f,
+            val callGlyph = if (CallStateStore.state == CallStateStore.State.RINGING) "☎" else "●"
+            canvas.drawText(callGlyph, albumArtRect.centerX() - textPaint.measureText(callGlyph) / 2f,
                 albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        } else {
+            val albumArt = MediaBridge.albumArt
+            if (albumArt != null && !albumArt.isRecycled) {
+                albumArtClip.reset()
+                albumArtClip.addRoundRect(albumArtRect, dp(7f), dp(7f), Path.Direction.CW)
+                val save = canvas.save()
+                canvas.clipPath(albumArtClip)
+                canvas.drawBitmap(albumArt, null, albumArtRect, albumArtPaint)
+                canvas.restoreToCount(save)
+            } else {
+                controlPaint.alpha = 100
+                canvas.drawRoundRect(albumArtRect, dp(7f), dp(7f), controlPaint)
+                textPaint.textSize = dp(16f)
+                canvas.drawText("♫", albumArtRect.centerX() - textPaint.measureText("♫") / 2f,
+                    albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+            }
         }
         textPaint.textSize = dp(11.5f)
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
         canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), dp(20f), textPaint)
         secondaryPaint.textSize = dp(9.5f)
-        canvas.drawText(fitText(artist.ifBlank { if (mediaActive) "正在播放" else "点击胶囊可收起" },
-            mediaTextWidth, secondaryPaint), dp(50f), dp(32f), secondaryPaint)
+        canvas.drawText(fitText(artist, mediaTextWidth, secondaryPaint), dp(50f), dp(32f), secondaryPaint)
 
-        val progress = if (MediaBridge.durationMs > 0L) {
-            (MediaBridge.getCurrentPositionMs().toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-        controlPaint.alpha = 72
-        canvas.drawRoundRect(mediaProgressRect, dp(2f), dp(2f), controlPaint)
-        if (progress > 0f && mediaProgressRect.width() > 0f) {
-            val progressRight = mediaProgressRect.left + mediaProgressRect.width() * progress
-            canvas.drawRoundRect(mediaProgressRect.left, mediaProgressRect.top, progressRight,
-                mediaProgressRect.bottom, dp(2f), dp(2f), accentPaint)
+        if (!callDominant) {
+            val progress = if (MediaBridge.durationMs > 0L) {
+                (MediaBridge.getCurrentPositionMs().toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            controlPaint.alpha = 72
+            canvas.drawRoundRect(mediaProgressRect, dp(2f), dp(2f), controlPaint)
+            if (progress > 0f && mediaProgressRect.width() > 0f) {
+                val progressRight = mediaProgressRect.left + mediaProgressRect.width() * progress
+                canvas.drawRoundRect(mediaProgressRect.left, mediaProgressRect.top, progressRight,
+                    mediaProgressRect.bottom, dp(2f), dp(2f), accentPaint)
+            }
+            drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
+            drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
+                if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
+            drawControl(canvas, nextMediaRect, "›", MediaBridge.canSkipNext)
         }
-
-        drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
-        drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
-            if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
-        drawControl(canvas, nextMediaRect, "›", MediaBridge.canSkipNext)
 
         canvas.drawLine(dp(12f), dp(43f), width - dp(12f), dp(43f), dividerPaint)
 
@@ -438,10 +444,10 @@ class IslandView(context: Context) : View(context) {
     private fun hitTest(x: Float, y: Float): TouchTarget {
         if (!expanded) return TouchTarget.CAPSULE
         return when {
-            prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
-            playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
-            nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
-            mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek && MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
+            !IslandActivityScheduler.isCallDominant() && prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
+            !IslandActivityScheduler.isCallDominant() && playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
+            !IslandActivityScheduler.isCallDominant() && nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
+            !IslandActivityScheduler.isCallDominant() && mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek && MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
             TimerStore.state != TimerStore.State.IDLE && timerResetRect.contains(x, y) -> TouchTarget.TIMER_RESET
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
