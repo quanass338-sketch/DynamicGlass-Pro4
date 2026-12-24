@@ -750,9 +750,14 @@ class IslandView(context: Context) : View(context) {
                         val available = noticeBodyTextWidth()
                         val lines = wrapText(notice.text.ifBlank { "无正文内容" }, available, secondaryPaint)
                         val maxOffset = (lines.size - 2).coerceAtLeast(0)
-                        noticeDetailOffset = (noticeDetailOffset + if (dy < 0f) 2 else -2).coerceIn(0, maxOffset)
-                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        invalidate()
+                        val previousOffset = noticeDetailOffset
+                        val pageStep = 2
+                        noticeDetailOffset = (previousOffset + if (dy < 0f) pageStep else -pageStep)
+                            .coerceIn(0, maxOffset)
+                        if (noticeDetailOffset != previousOffset) {
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            invalidate()
+                        }
                     }
                     return true
                 }
@@ -941,12 +946,7 @@ class IslandView(context: Context) : View(context) {
 
     private fun noticeBodyTextWidth(): Float {
         val notice = NotificationStore.getCurrent()
-        val controlsWidth = when {
-            NotificationStore.hasUndo() -> dp(70f)
-            notice?.actions?.isNotEmpty() == true -> dp(116f)
-            NotificationStore.getCount() > 1 -> dp(58f)
-            else -> dp(8f)
-        }
+        val controlsWidth = notificationControlsWidth(notice, NotificationStore.getCount())
         return (width - dp(36f) - controlsWidth - dp(8f)).coerceAtLeast(dp(24f))
     }
 
