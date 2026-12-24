@@ -126,8 +126,7 @@ class NotificationAccessService : NotificationListenerService() {
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
             synchronized(lifecycleLock) {
-                if (listenerConnected &&
-                    notificationSnapshotGate.canApply(
+                if (notificationSnapshotGate.canApply(
                         token = requestState,
                         currentLifecycleGeneration = lifecycleGeneration,
                         listenerConnected = listenerConnected
