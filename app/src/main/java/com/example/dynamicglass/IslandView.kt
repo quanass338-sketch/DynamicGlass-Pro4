@@ -46,6 +46,8 @@ class IslandView(context: Context) : View(context) {
     private var isPaused = false
     private var lastClickTime = 0L
     private var noticeTransitionX = 0f
+    private var noticeTransitionProgress = 1f
+    private var outgoingNotice: NoticeItem? = null
     private var noticeDetailExpanded = false
     private var noticeDetailOffset = 0
     private var noticeTransitionAnimator: ValueAnimator? = null
@@ -168,6 +170,8 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         noticeTransitionAnimator?.cancel()
         noticeTransitionAnimator = null
+        outgoingNotice = null
+        noticeTransitionProgress = 1f
         expansionAnimator?.cancel()
         expansionAnimator = null
         super.onDetachedFromWindow()
@@ -396,7 +400,11 @@ class IslandView(context: Context) : View(context) {
 
         canvas.drawLine(dp(12f), dp(43f), width - dp(12f), dp(43f), dividerPaint)
 
-        val noticeCanvasSave = canvas.save()
+        drawOutgoingNoticeSnapshot(canvas)
+        val noticeCanvasSave = canvas.saveLayerAlpha(
+            0f, dp(43f), width.toFloat(), height.toFloat(),
+            (noticeTransitionProgress * 255f).toInt().coerceIn(0, 255)
+        )
         canvas.translate(noticeTransitionX, 0f)
         // Bottom row: one notification preview, not a separate rectangular card.
         val notice = NotificationStore.getCurrent()
@@ -519,18 +527,65 @@ class IslandView(context: Context) : View(context) {
 
     private fun animateNoticeChange(forward: Boolean) {
         noticeTransitionAnimator?.cancel()
+        outgoingNotice = NotificationStore.getCurrent()
         if (forward) NotificationStore.next() else NotificationStore.prev()
+        if (outgoingNotice == NotificationStore.getCurrent()) outgoingNotice = null
         noticeDetailOffset = 0
         val direction = if (forward) 1f else -1f
-        noticeTransitionAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = 190L
+        noticeTransitionProgress = 0f
+        noticeTransitionX = direction * dp(18f)
+        noticeTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220L
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
-                noticeTransitionX = direction * dp(18f) * (animator.animatedValue as Float)
+                noticeTransitionProgress = animator.animatedValue as Float
+                noticeTransitionX = direction * dp(18f) * (1f - noticeTransitionProgress)
                 invalidate()
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (noticeTransitionAnimator === this@apply) {
+                        outgoingNotice = null
+                        noticeTransitionProgress = 1f
+                        noticeTransitionX = 0f
+                        invalidate()
+                    }
+                }
+            })
             start()
         }
+    }
+
+    /** Draws a lightweight outgoing snapshot while the newly selected notice enters. */
+    private fun drawOutgoingNoticeSnapshot(canvas: Canvas) {
+        val old = outgoingNotice ?: return
+        val progress = noticeTransitionProgress.coerceIn(0f, 1f)
+        if (progress >= 1f) return
+        val direction = if (noticeTransitionX >= 0f) 1f else -1f
+        val save = canvas.save()
+        canvas.translate(-direction * dp(18f) * progress, 0f)
+        val alpha = ((1f - progress) * 255f).toInt().coerceIn(0, 255)
+        val previousTextColor = textPaint.color
+        val previousSecondaryColor = secondaryPaint.color
+        val previousControlColor = controlPaint.color
+        textPaint.color = withAlpha(previousTextColor, alpha)
+        secondaryPaint.color = withAlpha(previousSecondaryColor, alpha)
+        controlPaint.color = withAlpha(previousControlColor, alpha)
+        val iconRect = RectF(dp(14f), dp(54f), dp(30f), dp(70f))
+        controlPaint.alpha = alpha
+        canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
+        textPaint.textSize = dp(8f)
+        val initial = old.appName.take(1).ifBlank { "·" }
+        canvas.drawText(initial, iconRect.centerX() - textPaint.measureText(initial) / 2f,
+            iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        secondaryPaint.textSize = dp(10f)
+        val label = "${truncate(old.appName, 7)} · ${truncate(old.title.ifBlank { old.text }, 24)}"
+        canvas.drawText(fitText(label, (width - dp(48f)).coerceAtLeast(0f), secondaryPaint),
+            dp(36f), dp(65f), secondaryPaint)
+        textPaint.color = previousTextColor
+        secondaryPaint.color = previousSecondaryColor
+        controlPaint.color = previousControlColor
+        canvas.restoreToCount(save)
     }
 
     private fun drawAction(canvas: Canvas, rect: RectF, label: String?) {
