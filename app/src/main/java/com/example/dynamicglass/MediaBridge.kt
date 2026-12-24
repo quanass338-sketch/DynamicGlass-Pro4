@@ -355,12 +355,12 @@ object MediaBridge {
         }
     }
 
-    fun seekToPosition(positionMs: Long) {
+    fun seekToPosition(targetPositionMs: Long) {
         runOnMain {
             val c = controller ?: return@runOnMain
             if (!canSeek) return@runOnMain
             try {
-                val target = if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs.coerceAtLeast(0L)
+                val target = if (durationMs > 0L) targetPositionMs.coerceIn(0L, durationMs) else targetPositionMs.coerceAtLeast(0L)
                 val now = SystemClock.elapsedRealtime()
                 pendingSeekPositionMs = target
                 pendingSeekIssuedAtMs = now
