@@ -32,7 +32,7 @@ No physical-device test is claimed. In particular, Galaxy Z Flip5 cover-screen o
 
 - Phase 1 baseline: black compact capsule, horizontal expanded capsule, notification preview/navigation, and MediaSession transport controls are present.
 - Phase 2 progress: local notification swipe-to-hide and undo (does not dismiss the Android system notification), live battery/charging status, conservative OTP detection with one-tap copy, call-state detection with automatic capsule expansion, and up to two notification action pills are integrated. Call-state detection requires the user to grant READ_PHONE_STATE in app settings.
-- Phase 3 progress: supported RemoteInput actions are exposed as reply pills; a focused reply dialog supports free-form text or predefined choices and sends results through the originating PendingIntent. Compatibility varies by notification app and must be validated on-device.
+- Phase 3 progress: supported RemoteInput actions are exposed as reply pills; a focused reply dialog supports free-form text or predefined choices and sends results through the originating PendingIntent. Compatibility varies by notification app and must be validated on-device. Media playback UI now includes scaled album artwork, a live progress indicator, and tap-to-seek when the MediaSession exposes ACTION_SEEK_TO.
 - Not yet implemented: system-level notification dismissal/undo, OTP delete/undo, caller identity and accept/reject controls (not exposed by the minimal call-state permission), timer/stopwatch, navigation/progress adapters, idle widgets, backup/restore, and a unified activity-priority scheduler.
 - Device verification remains outstanding on Galaxy Z Flip5 inner and cover displays.
 
