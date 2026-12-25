@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -125,6 +126,7 @@ class MainActivity : Activity() {
         val noticeConnected = NotificationStore.isPermissionGranted
         val running = IslandService.isRunning && overlayGranted
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        val accessibilityEnabled = isAccessibilityServiceEnabled()
         val currentTheme = GlassTheme.getCurrent(this)
         val isBottom = prefs.getBoolean("bottom_position", false)
         val noticeText = when {
@@ -133,7 +135,7 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}"
+            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
             setTextColor(if (running && overlayGranted && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
@@ -178,6 +180,8 @@ class MainActivity : Activity() {
         addFull(button("2. 开启通知和媒体读取权限") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+        addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
@@ -234,6 +238,32 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        return try {
+            val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+            val target = ComponentName(this, DynamicGlassAccessibilityService::class.java).flattenToString()
+            enabled.split(':').any { it.equals(target, ignoreCase = true) }
+        } catch (_: Exception) { false }
+    }
+
+    private fun showActivityAllowlistDialog() {
+        val apps = ActivityAppAllowlist.apps
+        val selected = ActivityAppAllowlist.getSelected(this).toMutableSet()
+        val checks = apps.map { app ->
+            CheckBox(this).apply {
+                text = app.categoryLabel + " · " + app.label
+                isChecked = selected.contains(app.packageName)
+                setOnCheckedChangeListener { _, checked -> if (checked) selected.add(app.packageName) else selected.remove(app.packageName) }
+            }
+        }
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)); checks.forEach { addView(it) } }
+        val scroll = ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this).setTitle("活动读取应用白名单")
+            .setMessage("仅处理勾选的应用。默认勾选你刚才确认的应用；取消勾选即可停用。")
+            .setView(scroll).setNegativeButton("取消", null)
+            .setNeutralButton("全选") { _, _ -> ActivityAppAllowlist.saveSelected(this, apps.map { it.packageName }.toSet()); Toast.makeText(this, "已选择列表中的全部应用", Toast.LENGTH_SHORT).show() }
+            .setPositiveButton("保存") { _, _ -> ActivityAppAllowlist.saveSelected(this, selected); Toast.makeText(this, "白名单已保存。请在无障碍设置中手动开启服务。", Toast.LENGTH_LONG).show(); updateStatusViews() }.show()
+    }
     private fun showTimerSetupDialog() {
         val input = EditText(this).apply {
             hint = "分钟（1–1440）"
