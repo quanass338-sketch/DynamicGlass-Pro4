@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -28,13 +29,15 @@ class IslandService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
+    private var isPresentationListenersRegistered = false
+    private var lastForegroundContent: Pair<String, String>? = null
+    private val presentationListener: () -> Unit = { refreshForegroundPresentation() }
     private val recoveryHandler = Handler(Looper.getMainLooper())
     private var recoveryAttempts = 0
     private val overlayRecoveryRunnable = object : Runnable {
         override fun run() {
             if (!Settings.canDrawOverlays(this@IslandService)) {
-                cleanupResources()
-                stopSelf()
+                switchToNotificationFallback()
                 return
             }
             islandView?.let { staleView ->
@@ -48,6 +51,7 @@ class IslandService : Service() {
             isRunning = recovered
             if (recovered) {
                 recoveryAttempts = 0
+                isOverlayActive = true
                 Log.i(TAG, "Overlay view recovered")
             } else {
                 recoveryAttempts++
@@ -105,45 +109,51 @@ class IslandService : Service() {
             stopSelf()
             return
         }
-        if (!Settings.canDrawOverlays(this)) {
-            Log.w(TAG, "Overlay permission missing during onCreate")
-            cleanupResources()
-            stopSelf()
-            return
-        }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
         registerScreenReceiver()
         registerBatteryReceiver()
+        TimerStore.initialize(this)
         CallStateStore.start(this)
-        val shown = showIsland()
-        isRunning = shown
-        if (!shown) {
-            Log.w(TAG, "Initial overlay attach failed; scheduling bounded recovery")
-            scheduleOverlayRecovery()
-        }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.canDrawOverlays(this)) {
-            Log.w(TAG, "Overlay permission revoked, cleaning up")
-            cleanupResources()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        CallStateStore.start(this)
-        if (islandView == null) {
+        registerPresentationListeners()
+        if (Settings.canDrawOverlays(this)) {
             val shown = showIsland()
-            isRunning = shown
+            isOverlayActive = shown
             if (!shown) {
-                Log.w(TAG, "Overlay attach failed during start; scheduling bounded recovery")
+                Log.w(TAG, "Initial overlay attach failed; using notification fallback")
+                refreshForegroundPresentation()
                 scheduleOverlayRecovery()
             }
         } else {
+            switchToNotificationFallback()
+        }
+        isRunning = true
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        CallStateStore.start(this)
+        if (!Settings.canDrawOverlays(this)) {
+            switchToNotificationFallback()
+            isRunning = true
+            return START_STICKY
+        }
+        if (islandView == null) {
+            val shown = showIsland()
+            isRunning = shown
+            isOverlayActive = shown
+            if (!shown) {
+                Log.w(TAG, "Overlay attach failed during start; using notification fallback")
+                refreshForegroundPresentation()
+                scheduleOverlayRecovery()
+            }
+        } else {
+            isOverlayActive = true
             updatePositionIfNeeded()
             islandView?.refreshConfig()
         }
+        isRunning = true
+        refreshForegroundPresentation()
         return START_STICKY
     }
 
@@ -172,6 +182,77 @@ class IslandService : Service() {
         }
     }
 
+    private fun switchToNotificationFallback() {
+        recoveryHandler.removeCallbacks(overlayRecoveryRunnable)
+        islandView?.let { view ->
+            view.pauseAnimation()
+            try { windowManager?.removeView(view) }
+            catch (e: Exception) { Log.w(TAG, "Removing overlay after permission loss failed", e) }
+        }
+        islandView = null
+        layoutParams = null
+        isOverlayActive = false
+        isRunning = true
+        refreshForegroundPresentation()
+    }
+
+    private fun registerPresentationListeners() {
+        if (isPresentationListenersRegistered) return
+        NotificationStore.addListener(presentationListener)
+        MediaBridge.addListener(presentationListener)
+        TimerStore.addListener(presentationListener)
+        CallStateStore.addListener(presentationListener)
+        LiveActivityStore.addListener(presentationListener)
+        isPresentationListenersRegistered = true
+        refreshForegroundPresentation()
+    }
+
+    private fun unregisterPresentationListeners() {
+        if (!isPresentationListenersRegistered) return
+        NotificationStore.removeListener(presentationListener)
+        MediaBridge.removeListener(presentationListener)
+        TimerStore.removeListener(presentationListener)
+        CallStateStore.removeListener(presentationListener)
+        LiveActivityStore.removeListener(presentationListener)
+        isPresentationListenersRegistered = false
+    }
+
+    private fun refreshForegroundPresentation() {
+        val content = resolveFallbackContent()
+        if (content == lastForegroundContent) return
+        lastForegroundContent = content
+        try {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(content.first, content.second))
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not refresh system notification presentation", e)
+        }
+    }
+
+    private fun resolveFallbackContent(): Pair<String, String> {
+        return when {
+            CallStateStore.state == CallStateStore.State.RINGING -> "来电动态" to "有来电，请使用系统电话界面"
+            CallStateStore.state == CallStateStore.State.OFFHOOK -> "通话进行中" to ("通话时长 " + CallStateStore.durationLabel())
+            CallStateStore.state == CallStateStore.State.ENDED -> "通话已结束" to "通话状态已更新"
+            TimerStore.state == TimerStore.State.RUNNING -> ("倒计时 · " + TimerStore.formattedRemaining()) to "倒计时正在运行"
+            TimerStore.state == TimerStore.State.PAUSED -> "倒计时已暂停" to ("剩余 " + TimerStore.formattedRemaining())
+            NotificationStore.getCurrent()?.otpCode != null -> "收到验证码通知" to "打开应用查看验证码"
+            LiveActivityStore.snapshot() != null -> {
+                val snapshot = LiveActivityStore.snapshot()!!
+                val presentation = LiveActivityFormatter.format(snapshot)
+                ("实时活动 · " + presentation.compactLabel) to presentation.detail.ifBlank { presentation.stage }
+            }
+            MediaBridge.hasActiveSession && MediaBridge.isPlaying ->
+                ("正在播放 · " + MediaBridge.title) to MediaBridge.artist.ifBlank { "媒体播放活动" }
+            NotificationStore.getCurrent() != null -> {
+                val notice = NotificationStore.getCurrent()!!
+                notice.appName to listOf(notice.title, notice.text).filter { it.isNotBlank() }.joinToString(" · ")
+            }
+            MediaBridge.hasActiveSession -> "媒体已暂停" to MediaBridge.title
+            BatteryStatusStore.snapshot() != null -> "电池状态" to ("电量 " + (BatteryStatusStore.snapshot()?.level ?: 0) + "%")
+            else -> "DynamicGlass Pro 5.0 已运行" to "开启悬浮窗权限以显示自定义灵动岛；当前使用系统通知模式"
+        }
+    }
     private fun registerBatteryReceiver() {
         if (isBatteryReceiverRegistered) return
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -254,6 +335,8 @@ class IslandService : Service() {
         recoveryHandler.removeCallbacks(overlayRecoveryRunnable)
         recoveryAttempts = 0
         isRunning = false
+        isOverlayActive = false
+        unregisterPresentationListeners()
         QuickActionsHelper.unregisterTorchCallback(this, this)
         CallStateStore.stop()
         if (isBatteryReceiverRegistered) {
@@ -301,12 +384,21 @@ class IslandService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(title: String = "DynamicGlass Pro 5.0 已运行",
+                                  text: String = "灵动岛状态正在同步"): Notification {
+        val openApp = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else Notification.Builder(this)
         return builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dynamic Glass Pro 5.0 运行中")
-            .setContentText("点击应用以切换玻璃主题或管理设置")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openApp)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .build()
     }
@@ -320,6 +412,8 @@ class IslandService : Service() {
         private const val RECOVERY_INITIAL_DELAY_MS = 700L
         private const val RECOVERY_RETRY_DELAY_MS = 1_200L
         @Volatile var isRunning: Boolean = false
+            private set
+        @Volatile var isOverlayActive: Boolean = false
             private set
     }
 }
