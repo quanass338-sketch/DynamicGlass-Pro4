@@ -916,7 +916,17 @@ class IslandView(context: Context) : View(context) {
             drawAction(canvas, timerResetRect, "结束")
             drawAction(canvas, timerToggleRect, if (timerState == TimerStore.State.RUNNING) "暂停" else if (timerState == TimerStore.State.PAUSED) "继续" else "关闭")
         } else if (notice?.otpCode != null) {
-            controlPaint.alpha = 62
+            val otpProgress = specialMotionProgress.coerceIn(0f, 1f)
+            val otpSave = canvas.save()
+            canvas.translate(0f, dp((1f - otpProgress) * 4f))
+            canvas.scale(0.94f + 0.06f * otpProgress, 0.94f + 0.06f * otpProgress,
+                otpRect.centerX(), otpRect.centerY())
+            val oldControlAlpha = controlPaint.alpha
+            val oldTextAlpha = textPaint.alpha
+            val oldSecondaryAlpha = secondaryPaint.alpha
+            controlPaint.alpha = (62f * otpProgress).toInt().coerceIn(0, 62)
+            textPaint.alpha = (255f * otpProgress).toInt().coerceIn(0, 255)
+            secondaryPaint.alpha = textPaint.alpha
             canvas.drawRoundRect(otpRect, dp(12f), dp(12f), controlPaint)
             textPaint.textSize = dp(12f)
             canvas.drawText(notice.otpCode, otpRect.left + dp(10f),
@@ -924,6 +934,10 @@ class IslandView(context: Context) : View(context) {
             secondaryPaint.textSize = dp(9f)
             canvas.drawText("复制", otpRect.right - dp(31f),
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
+            controlPaint.alpha = oldControlAlpha
+            textPaint.alpha = oldTextAlpha
+            secondaryPaint.alpha = oldSecondaryAlpha
+            canvas.restoreToCount(otpSave)
         } else if (livePresentation != null) {
             val activitySave = canvas.save()
             val progress = liveActivityTransitionProgress.coerceIn(0f, 1f)
