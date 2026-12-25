@@ -1018,16 +1018,42 @@ class IslandView(context: Context) : View(context) {
         if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
         expanded = targetExpanded
         scheduleAnimationLoop()
+
+        // Retarget from the current frame so rapid taps never snap the island
+        // back to the beginning of its morph.
         expansionAnimator?.cancel()
         val target = if (targetExpanded) 1f else 0f
+        val distance = abs(target - expansionProgress).coerceIn(0f, 1f)
+        val animationDuration = (150L + (190L * distance).toLong()).coerceIn(150L, 340L)
+
         expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
-            duration = 260L
-            interpolator = DecelerateInterpolator()
+            duration = animationDuration
+            // A fast initial expansion followed by a controlled settle feels
+            // closer to a continuous island morph than a generic deceleration.
+            interpolator = android.view.animation.PathInterpolator(
+                0.18f, 0.82f, 0.22f, 1f
+            )
             addUpdateListener { animator ->
-                expansionProgress = animator.animatedValue as Float
+                expansionProgress = (animator.animatedValue as Float).coerceIn(0f, 1f)
                 requestLayout()
                 invalidate()
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (expansionAnimator === this@apply) {
+                        expansionProgress = target
+                        expansionAnimator = null
+                        requestLayout()
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (expansionAnimator === this@apply) {
+                        expansionAnimator = null
+                    }
+                }
+            })
             start()
         }
     }
