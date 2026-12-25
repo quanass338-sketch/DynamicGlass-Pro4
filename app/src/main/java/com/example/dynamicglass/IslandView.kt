@@ -307,9 +307,14 @@ class IslandView(context: Context) : View(context) {
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
-        val expandedWidthDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val liveActivityActive = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY
+        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
-        val expandedHeightDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+        val expandedHeightDp = when {
+            MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant() -> 238f
+            liveActivityActive -> 132f
+            else -> 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+        }
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
@@ -437,7 +442,7 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 18) else "媒体播放"
             IslandActivityScheduler.Activity.LIVE_ACTIVITY -> LiveActivityStore.snapshot()?.let {
-                truncate("${it.category} · ${it.text}", 18)
+                truncate(it.headline, 18)
             } ?: "实时活动"
             IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
             IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
@@ -633,11 +638,45 @@ class IslandView(context: Context) : View(context) {
         drawControl(canvas, nextMediaRect, "▶", MediaBridge.canSkipNext)
     }
 
+
+    private fun drawExpandedLiveActivity(canvas: Canvas) {
+        val activity = LiveActivityStore.snapshot() ?: return
+        controlPaint.color = Color.rgb(24, 26, 31)
+        controlPaint.alpha = 255
+        val panel = RectF(dp(12f), dp(10f), width - dp(12f), height - dp(10f))
+        canvas.drawRoundRect(panel, dp(22f), dp(22f), controlPaint)
+
+        textPaint.color = Color.WHITE
+        textPaint.textSize = dp(10f)
+        canvas.drawText(fitText(activity.category, width - dp(40f), textPaint), dp(18f), dp(53f), textPaint)
+
+        textPaint.textSize = dp(16f)
+        canvas.drawText(fitText(activity.headline, width - dp(36f), textPaint), dp(18f), dp(78f), textPaint)
+
+        secondaryPaint.textSize = dp(11f)
+        canvas.drawText(fitText(activity.detail, width - dp(36f), secondaryPaint), dp(18f), dp(101f), secondaryPaint)
+
+        val status = activity.status.ifBlank { "进行中" }
+        controlPaint.color = Color.rgb(62, 68, 78)
+        controlPaint.alpha = 255
+        val pillWidth = (secondaryPaint.measureText(status) + dp(22f)).coerceIn(dp(62f), width - dp(36f))
+        val pill = RectF(dp(18f), dp(110f), dp(18f) + pillWidth, dp(128f))
+        canvas.drawRoundRect(pill, dp(9f), dp(9f), controlPaint)
+        secondaryPaint.color = Color.WHITE
+        secondaryPaint.textSize = dp(9f)
+        canvas.drawText(fitText(status, pill.width() - dp(12f), secondaryPaint), pill.left + dp(10f), dp(122f), secondaryPaint)
+        secondaryPaint.color = Color.rgb(190, 195, 205)
+    }
+
     private fun drawExpanded(canvas: Canvas) {
         val callDominant = IslandActivityScheduler.isCallDominant()
         val mediaActive = MediaBridge.hasActiveSession && !callDominant
         if (mediaActive) {
             drawExpandedMediaShowcase(canvas)
+            return
+        }
+        if (!callDominant && IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+            drawExpandedLiveActivity(canvas)
             return
         }
         val mediaTitle = if (callDominant) CallStateStore.displayLabel() else if (mediaActive && MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 22) else "未在播放"
