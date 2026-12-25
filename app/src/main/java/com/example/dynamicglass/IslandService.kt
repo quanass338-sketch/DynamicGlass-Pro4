@@ -246,7 +246,8 @@ class IslandService : Service() {
             LiveActivityStore.snapshot() != null -> {
                 val snapshot = LiveActivityStore.snapshot()!!
                 val presentation = LiveActivityFormatter.format(snapshot)
-                ("实时活动 · " + presentation.compactLabel) to presentation.detail.ifBlank { presentation.stage }
+                if (presentation == null) "实时活动" to snapshot.text.take(48)
+                else ("实时活动 · " + presentation.compactLabel) to presentation.detail.ifBlank { presentation.stage }
             }
             MediaBridge.hasActiveSession && MediaBridge.isPlaying ->
                 ("正在播放 · " + MediaBridge.title) to MediaBridge.artist.ifBlank { "媒体播放活动" }
