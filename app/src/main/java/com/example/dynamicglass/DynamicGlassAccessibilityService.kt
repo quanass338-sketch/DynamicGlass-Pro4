@@ -1,8 +1,11 @@
 package com.example.dynamicglass
 
 import android.accessibilityservice.AccessibilityService
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.CopyOnWriteArraySet
 
 /** User-enabled fallback reader, restricted to the explicit app allowlist. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
@@ -39,14 +42,45 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() { LiveActivityStore.clear() }
+
+    override fun onDestroy() {
+        LiveActivityStore.clear()
+        super.onDestroy()
+    }
 }
 
 object LiveActivityStore {
     data class Snapshot(val packageName: String, val category: String, val text: String, val updatedAt: Long)
+    private const val MAX_AGE_MS = 20_000L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
     @Volatile private var current: Snapshot? = null
-    fun snapshot(): Snapshot? = current
-    fun update(packageName: String, category: String, text: String) {
-        current = Snapshot(packageName, category, text, System.currentTimeMillis())
+
+    fun snapshot(): Snapshot? {
+        val value = current ?: return null
+        return value.takeIf { System.currentTimeMillis() - it.updatedAt <= MAX_AGE_MS }
     }
-    fun clear() { current = null }
+
+    fun addListener(listener: () -> Unit) { listeners.add(listener) }
+    fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    fun update(packageName: String, category: String, text: String) {
+        val normalized = text.trim().take(180)
+        if (normalized.isBlank()) return
+        val previous = current
+        if (previous?.packageName == packageName && previous.text == normalized &&
+            System.currentTimeMillis() - previous.updatedAt < 1_000L) return
+        current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
+        notifyListeners()
+    }
+
+    fun clear() {
+        if (current == null) return
+        current = null
+        notifyListeners()
+    }
+
+    private fun notifyListeners() {
+        mainHandler.post { listeners.forEach { listener -> runCatching { listener() } } }
+    }
 }
