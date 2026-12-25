@@ -50,7 +50,7 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
 }
 
 object LiveActivityStore {
-    data class Snapshot(val packageName: String, val category: String, val text: String, val updatedAt: Long)
+    data class Snapshot(val packageName: String, val category: String, val text: String, val headline: String, val detail: String, val status: String, val updatedAt: Long)
     private const val MAX_AGE_MS = 20_000L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
@@ -65,12 +65,13 @@ object LiveActivityStore {
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
 
     fun update(packageName: String, category: String, text: String) {
-        val normalized = text.trim().take(180)
+        val normalized = text.trim().take(320)
         if (normalized.isBlank()) return
+        val content = LiveActivityParser.parse(category, normalized)
         val previous = current
         if (previous?.packageName == packageName && previous.text == normalized &&
             System.currentTimeMillis() - previous.updatedAt < 1_000L) return
-        current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
+        current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, System.currentTimeMillis())
         notifyListeners()
     }
 
