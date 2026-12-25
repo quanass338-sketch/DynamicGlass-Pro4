@@ -44,6 +44,8 @@ class IslandView(context: Context) : View(context) {
     private var expansionProgress = 0f
     private var expansionAnimator: ValueAnimator? = null
     private var autoExpandedForCall = false
+    private var callExpansionUserOverride = false
+    private var lastCallState = CallStateStore.State.IDLE
     private var phase = 0f
     private var isPaused = false
     private var lastClickTime = 0L
@@ -193,20 +195,34 @@ class IslandView(context: Context) : View(context) {
     private val callStateListener: () -> Unit = {
         if (!isPaused) {
             syncSpecialAnimation()
-            when (CallStateStore.state) {
+            val currentCallState = CallStateStore.state
+            if (lastCallState == CallStateStore.State.IDLE &&
+                currentCallState != CallStateStore.State.IDLE) {
+                callExpansionUserOverride = false
+                autoExpandedForCall = false
+            }
+            when (currentCallState) {
                 CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK -> {
-                    if (!expanded) {
+                    if (!expanded && !callExpansionUserOverride) {
                         setExpandedState(true)
                         autoExpandedForCall = true
                     }
                 }
-                CallStateStore.State.ENDED, CallStateStore.State.IDLE -> {
-                    if (autoExpandedForCall) {
+                CallStateStore.State.ENDED -> {
+                    if (autoExpandedForCall && !callExpansionUserOverride) {
                         setExpandedState(false)
-                        autoExpandedForCall = false
                     }
+                    autoExpandedForCall = false
+                }
+                CallStateStore.State.IDLE -> {
+                    if (autoExpandedForCall && !callExpansionUserOverride) {
+                        setExpandedState(false)
+                    }
+                    autoExpandedForCall = false
+                    callExpansionUserOverride = false
                 }
             }
+            lastCallState = currentCallState
             scheduleAnimationLoop()
             invalidate()
         }
@@ -1388,6 +1404,13 @@ class IslandView(context: Context) : View(context) {
                 when (target) {
                     TouchTarget.CAPSULE -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (CallStateStore.state == CallStateStore.State.RINGING ||
+                            CallStateStore.state == CallStateStore.State.OFFHOOK) {
+                            // A manual choice during a call must not be overridden by
+                            // the next telephony callback or by the call-end transition.
+                            callExpansionUserOverride = true
+                            autoExpandedForCall = false
+                        }
                         setExpandedState(!expanded)
                     }
                     TouchTarget.MEDIA_PREV -> {
