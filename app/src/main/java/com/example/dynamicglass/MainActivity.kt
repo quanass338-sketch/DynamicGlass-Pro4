@@ -114,7 +114,7 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun notifyServiceRefresh() {
-        if (!IslandService.isRunning || !Settings.canDrawOverlays(this)) return
+        if (!IslandService.isRunning) return
         try {
             startService(Intent(this, IslandService::class.java).apply { action = IslandService.ACTION_REFRESH })
         } catch (_: Exception) { }
@@ -124,7 +124,8 @@ class MainActivity : Activity() {
         val overlayGranted = Settings.canDrawOverlays(this)
         val noticeEnabled = isNotificationListenerEnabled()
         val noticeConnected = NotificationStore.isPermissionGranted
-        val running = IslandService.isRunning && overlayGranted
+        val serviceActive = IslandService.isRunning
+        val overlayActive = IslandService.isOverlayActive && overlayGranted
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val accessibilityEnabled = isAccessibilityServiceEnabled()
         val currentTheme = GlassTheme.getCurrent(this)
@@ -135,8 +136,8 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
-            setTextColor(if (running && overlayGranted && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
+            text = "服务：${if (serviceActive) "运行中" else "未运行"}  |  显示：${if (overlayActive) "自定义胶囊" else if (serviceActive) "系统通知模式" else "未启动"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
+            setTextColor(if (serviceActive && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
         themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
@@ -190,10 +191,8 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 1002)
             }
         })
-        addFull(button("启动灵动岛服务") {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "请先授权悬浮窗权限", Toast.LENGTH_LONG).show()
-            } else try {
+        addFull(button("启动灵动岛服务（自动选择显示模式）") {
+            try {
                 val intent = Intent(this, IslandService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
                 startPollingServiceStatus()
@@ -232,7 +231,7 @@ class MainActivity : Activity() {
             updateStatusViews()
         }.also(::addFull)
 
-        addFull(label("提示：外屏受厂商 One UI 策略限制，普通悬浮窗仅保证在内屏正常工作；开机自启亦可能受后台限制。",
+        addFull(label("没有悬浮窗权限时自动使用系统通知模式；授权后启动服务即可切换为自定义胶囊。外屏和开机自启仍受 One UI 限制。",
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
