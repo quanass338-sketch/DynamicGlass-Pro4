@@ -48,7 +48,7 @@ class IslandService : Service() {
             islandView = null
             layoutParams = null
             val recovered = showIsland()
-            isRunning = recovered
+            isRunning = true
             if (recovered) {
                 recoveryAttempts = 0
                 isOverlayActive = true
@@ -249,7 +249,7 @@ class IslandService : Service() {
                 notice.appName to listOf(notice.title, notice.text).filter { it.isNotBlank() }.joinToString(" · ")
             }
             MediaBridge.hasActiveSession -> "媒体已暂停" to MediaBridge.title
-            BatteryStatusStore.snapshot() != null -> "电池状态" to ("电量 " + (BatteryStatusStore.snapshot()?.level ?: 0) + "%")
+            BatteryStatusStore.snapshot() != null -> "电池状态" to ("电量 " + (BatteryStatusStore.snapshot()?.levelPercent ?: 0) + "%")
             else -> "DynamicGlass Pro 5.0 已运行" to "开启悬浮窗权限以显示自定义灵动岛；当前使用系统通知模式"
         }
     }
