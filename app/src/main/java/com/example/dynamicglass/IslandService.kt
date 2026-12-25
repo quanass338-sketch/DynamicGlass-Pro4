@@ -30,7 +30,7 @@ class IslandService : Service() {
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
     private var isPresentationListenersRegistered = false
-    private var lastForegroundContent: Pair<String, String>? = null
+    private var lastForegroundSignature: String? = null
     private val presentationListener: () -> Unit = { refreshForegroundPresentation() }
     private val recoveryHandler = Handler(Looper.getMainLooper())
     private var recoveryAttempts = 0
@@ -133,6 +133,11 @@ class IslandService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_MEDIA_TOGGLE -> MediaBridge.togglePlayback()
+            ACTION_MEDIA_NEXT -> MediaBridge.skipToNext()
+            ACTION_MEDIA_PREVIOUS -> MediaBridge.skipToPrevious()
+        }
         CallStateStore.start(this)
         if (!Settings.canDrawOverlays(this)) {
             switchToNotificationFallback()
@@ -222,8 +227,19 @@ class IslandService : Service() {
 
     private fun refreshForegroundPresentation() {
         val content = resolveFallbackContent()
-        if (content == lastForegroundContent) return
-        lastForegroundContent = content
+        val signature = listOf(
+            content.first,
+            content.second,
+            MediaBridge.hasActiveSession.toString(),
+            MediaBridge.isPlaying.toString(),
+            MediaBridge.canPlay.toString(),
+            MediaBridge.canPause.toString(),
+            MediaBridge.canSkipNext.toString(),
+            MediaBridge.canSkipPrev.toString(),
+            NotificationStore.getCurrent()?.actions.orEmpty().joinToString("|") { it.label }
+        ).joinToString("::")
+        if (signature == lastForegroundSignature) return
+        lastForegroundSignature = signature
         try {
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, buildNotification(content.first, content.second))
@@ -391,6 +407,15 @@ class IslandService : Service() {
         }
     }
 
+    private fun mediaAction(icon: Int, label: String, action: String, requestCode: Int): Notification.Action {
+        val intent = Intent(this, IslandService::class.java).setAction(action)
+        val pending = PendingIntent.getService(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Action.Builder(icon, label, pending).build()
+    }
+
     private fun buildNotification(title: String = "DynamicGlass Pro 5.0 已运行",
                                   text: String = "灵动岛状态正在同步"): Notification {
         val openApp = PendingIntent.getActivity(
@@ -399,20 +424,54 @@ class IslandService : Service() {
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else Notification.Builder(this)
-        return builder.setSmallIcon(android.R.drawable.ic_media_play)
+        builder.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openApp)
-            .setCategory(Notification.CATEGORY_SERVICE)
+            .setCategory(if (!isOverlayActive && MediaBridge.hasActiveSession) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
-            .build()
+
+        if (!isOverlayActive && MediaBridge.hasActiveSession) {
+            MediaBridge.albumArt?.takeIf { !it.isRecycled }?.let { builder.setLargeIcon(it) }
+            if (MediaBridge.artist.isNotBlank()) builder.setSubText(MediaBridge.artist)
+            if (MediaBridge.canSkipPrev) builder.addAction(
+                mediaAction(android.R.drawable.ic_media_previous, "上一首", ACTION_MEDIA_PREVIOUS, 7201)
+            )
+            if (MediaBridge.isPlaying && MediaBridge.canPause || !MediaBridge.isPlaying && MediaBridge.canPlay) {
+                val label = if (MediaBridge.isPlaying) "暂停" else "播放"
+                val icon = if (MediaBridge.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                builder.addAction(mediaAction(icon, label, ACTION_MEDIA_TOGGLE, 7202))
+            }
+            if (MediaBridge.canSkipNext) builder.addAction(
+                mediaAction(android.R.drawable.ic_media_next, "下一首", ACTION_MEDIA_NEXT, 7203)
+            )
+        } else if (!isOverlayActive) {
+            NotificationStore.getCurrent()?.actions.orEmpty().take(2).forEach { action ->
+                try {
+                    val actionBuilder = Notification.Action.Builder(
+                        android.R.drawable.ic_menu_send,
+                        action.label,
+                        action.pendingIntent
+                    )
+                    action.remoteInputs.forEach { actionBuilder.addRemoteInput(it) }
+                    actionBuilder.setAllowGeneratedReplies(action.requiresReply)
+                    builder.addAction(actionBuilder.build())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not forward notification action", e)
+                }
+            }
+        }
+        return builder.build()
     }
 
     companion object {
         private const val TAG = "DynamicGlass-Service"
         const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
+        const val ACTION_MEDIA_TOGGLE = "com.example.dynamicglass.ACTION_MEDIA_TOGGLE"
+        const val ACTION_MEDIA_NEXT = "com.example.dynamicglass.ACTION_MEDIA_NEXT"
+        const val ACTION_MEDIA_PREVIOUS = "com.example.dynamicglass.ACTION_MEDIA_PREVIOUS"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
         private const val MAX_RECOVERY_ATTEMPTS = 3
