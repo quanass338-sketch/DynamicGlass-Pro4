@@ -120,8 +120,10 @@ class IslandService : Service() {
         val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        if (params.gravity != targetGravity) {
+        val targetY = if (bottom) dp(28) else 0
+        if (params.gravity != targetGravity || params.y != targetY) {
             params.gravity = targetGravity
+            params.y = targetY
             try { wm.updateViewLayout(view, params) }
             catch (e: Exception) { Log.w(TAG, "updateViewLayout failed", e) }
         }
@@ -182,7 +184,13 @@ class IslandService : Service() {
             val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean("bottom_position", false)
             gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = dp(28)
+            // The collapsed island must sit at the physical top edge so its
+            // opaque black capsule can surround the centered selfie-camera cutout.
+            y = if (bottom) dp(28) else 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         return try {
             wm.addView(view, params)
