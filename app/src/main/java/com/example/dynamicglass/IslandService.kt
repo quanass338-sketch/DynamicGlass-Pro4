@@ -129,6 +129,7 @@ class IslandService : Service() {
             switchToNotificationFallback()
         }
         isRunning = true
+        refreshForegroundPresentation()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -232,6 +233,9 @@ class IslandService : Service() {
     }
 
     private fun resolveFallbackContent(): Pair<String, String> {
+        if (isOverlayActive) {
+            return "DynamicGlass Pro 5.0 运行中" to "自定义灵动岛正在显示"
+        }
         return when {
             CallStateStore.state == CallStateStore.State.RINGING -> "来电动态" to "有来电，请使用系统电话界面"
             CallStateStore.state == CallStateStore.State.OFFHOOK -> "通话进行中" to ("通话时长 " + CallStateStore.durationLabel())
