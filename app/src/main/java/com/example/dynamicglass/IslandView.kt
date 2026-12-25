@@ -441,10 +441,18 @@ class IslandView(context: Context) : View(context) {
         }
 
         textPaint.textSize = dp(11.5f)
-        val available = (width - dp(48f)).coerceAtLeast(0f)
-        val shown = fitText(label, available, textPaint)
-        canvas.drawText(shown, dp(34f),
-            centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        val baseline = centerY - (textPaint.ascent() + textPaint.descent()) / 2f
+        // Flip5's selfie camera occupies the center of the top cutout. Keep a
+        // physical text-free corridor there and render the compact label in
+        // two independently fitted segments on either side.
+        val cameraGapHalf = dp(17f)
+        val leftTextX = dp(34f)
+        val leftTextWidth = (width / 2f - cameraGapHalf - leftTextX).coerceAtLeast(0f)
+        val rightTextX = width / 2f + cameraGapHalf
+        val rightTextWidth = (width - dp(14f) - rightTextX).coerceAtLeast(0f)
+        val (leftLabel, rightLabel) = splitTextAroundCamera(label, leftTextWidth, rightTextWidth, textPaint)
+        if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline, textPaint)
+        if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline, textPaint)
 
         if (hasMedia || notice != null) {
             val dotX = width - dp(14f)
@@ -583,6 +591,13 @@ class IslandView(context: Context) : View(context) {
         textPaint.textSize = dp(11.5f)
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
         val titleBaseline = dp(20f)
+        // Reserve the top-center camera aperture while drawing the metadata row.
+        // Lower controls/progress and the left-side artwork remain unaffected.
+        val cameraSafeSave = canvas.save()
+        canvas.clipOutRect(
+            width / 2f - dp(17f), 0f,
+            width / 2f + dp(17f), dp(28f)
+        )
         val textProgress = albumArtTransitionProgress.coerceIn(0f, 1f)
         val oldTitle = previousMediaTitle
         if (!callDominant && oldTitle != null && textProgress < 1f) {
@@ -613,6 +628,8 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
                 dp(50f), dp(32f), secondaryPaint)
         }
+
+        canvas.restoreToCount(cameraSafeSave)
 
         if (!callDominant) {
             val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
@@ -1367,6 +1384,31 @@ class IslandView(context: Context) : View(context) {
             lines.add(line.toString())
         }
         return lines
+    }
+
+    private fun splitTextAroundCamera(
+        value: String,
+        leftWidth: Float,
+        rightWidth: Float,
+        paint: Paint
+    ): Pair<String, String> {
+        if (value.isEmpty()) return "" to ""
+        val iterator = BreakIterator.getCharacterInstance(Locale.getDefault()).apply {
+            setText(value)
+        }
+        var boundary = iterator.first()
+        var split = boundary
+        while (true) {
+            val next = iterator.next()
+            if (next == BreakIterator.DONE) break
+            if (paint.measureText(value.substring(0, next)) > leftWidth) break
+            split = next
+            boundary = next
+        }
+        val left = value.substring(0, split)
+        val remainder = value.substring(split)
+        val right = fitText(remainder, rightWidth, paint)
+        return left to right
     }
 
     private fun fitText(value: String, maxWidth: Float, paint: Paint): String {
