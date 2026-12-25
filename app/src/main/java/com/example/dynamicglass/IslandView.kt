@@ -381,30 +381,15 @@ class IslandView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val theme = GlassTheme.getCurrent(context)
         val radius = height / 2f
-        val pulse = if (theme.isAnimated) (sin(phase.toDouble()).toFloat() + 1f) / 2f else 0.25f
 
-        // The island remains a true black capsule. Three restrained edge layers
-        // add separation from the wallpaper without tinting the black surface.
+        // Flat Dynamic Island finish: opaque pure-black surface with no glass
+        // tint, gradient, reflective rim, glow, or decorative border.
         backgroundPaint.color = Color.BLACK
         canvas.drawRoundRect(capsuleRect, radius, radius, backgroundPaint)
 
-        outerRimPaint.color = withAlpha(theme.borderColor, (12 + pulse * 16).toInt())
-        canvas.drawRoundRect(capsuleRect, radius, radius, outerRimPaint)
-
-        borderPaint.color = withAlpha(theme.borderColor,
-            if (theme.isAnimated) (62 + pulse * 48).toInt() else 76)
-        canvas.drawRoundRect(capsuleRect, radius, radius, borderPaint)
-
-        innerCapsuleRect.set(capsuleRect)
-        innerCapsuleRect.inset(dp(1.35f), dp(1.35f))
-        innerRimPaint.color = Color.argb(22, 255, 255, 255)
-        canvas.drawRoundRect(innerCapsuleRect,
-            (radius - dp(1.35f)).coerceAtLeast(0f),
-            (radius - dp(1.35f)).coerceAtLeast(0f), innerRimPaint)
-
-        accentPaint.color = theme.accentColor
+        // Keep theme accent colors for media progress and controls only.
+        accentPaint.color = GlassTheme.getCurrent(context).accentColor
         // Ease content opacity independently from the capsule's size animation.
         // This keeps labels and controls from appearing abruptly during morphing.
         val rawProgress = expansionProgress.coerceIn(0f, 1f)
