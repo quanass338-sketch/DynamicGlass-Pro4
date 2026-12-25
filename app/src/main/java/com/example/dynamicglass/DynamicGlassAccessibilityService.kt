@@ -55,6 +55,18 @@ object LiveActivityStore {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     @Volatile private var current: Snapshot? = null
+    private val expiryRunnable = object : Runnable {
+        override fun run() {
+            val value = current ?: return
+            val remaining = MAX_AGE_MS - (System.currentTimeMillis() - value.updatedAt)
+            if (remaining <= 0L) {
+                current = null
+                notifyListeners()
+            } else {
+                mainHandler.postDelayed(this, remaining + 25L)
+            }
+        }
+    }
 
     fun snapshot(): Snapshot? {
         val value = current ?: return null
@@ -72,10 +84,13 @@ object LiveActivityStore {
         if (previous?.packageName == packageName && previous.text == normalized &&
             System.currentTimeMillis() - previous.updatedAt < 1_000L) return
         current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, System.currentTimeMillis())
+        mainHandler.removeCallbacks(expiryRunnable)
+        mainHandler.postDelayed(expiryRunnable, MAX_AGE_MS + 25L)
         notifyListeners()
     }
 
     fun clear() {
+        mainHandler.removeCallbacks(expiryRunnable)
         if (current == null) return
         current = null
         notifyListeners()
