@@ -137,6 +137,7 @@ class IslandService : Service() {
             ACTION_MEDIA_TOGGLE -> MediaBridge.togglePlayback()
             ACTION_MEDIA_NEXT -> MediaBridge.skipToNext()
             ACTION_MEDIA_PREVIOUS -> MediaBridge.skipToPrevious()
+            ACTION_TIMER_TOGGLE -> TimerStore.toggle()
         }
         CallStateStore.start(this)
         if (!Settings.canDrawOverlays(this)) {
@@ -236,6 +237,7 @@ class IslandService : Service() {
             MediaBridge.canPause.toString(),
             MediaBridge.canSkipNext.toString(),
             MediaBridge.canSkipPrev.toString(),
+            TimerStore.state.name,
             NotificationStore.getCurrent()?.actions.orEmpty().joinToString("|") { it.label }
         ).joinToString("::")
         if (signature == lastForegroundSignature) return
@@ -258,6 +260,7 @@ class IslandService : Service() {
             CallStateStore.state == CallStateStore.State.ENDED -> "通话已结束" to "通话状态已更新"
             TimerStore.state == TimerStore.State.RUNNING -> ("倒计时 · " + TimerStore.formattedRemaining()) to "倒计时正在运行"
             TimerStore.state == TimerStore.State.PAUSED -> "倒计时已暂停" to ("剩余 " + TimerStore.formattedRemaining())
+            TimerStore.state == TimerStore.State.FINISHED -> "倒计时结束" to "你的 Dynamic Glass 倒计时已完成"
             NotificationStore.getCurrent()?.otpCode != null -> "收到验证码通知" to "打开应用查看验证码"
             LiveActivityStore.snapshot() != null -> {
                 val snapshot = LiveActivityStore.snapshot()!!
@@ -447,6 +450,16 @@ class IslandService : Service() {
             if (MediaBridge.canSkipNext) builder.addAction(
                 mediaAction(android.R.drawable.ic_media_next, "下一首", ACTION_MEDIA_NEXT, 7203)
             )
+        } else if (!isOverlayActive && (TimerStore.state == TimerStore.State.RUNNING || TimerStore.state == TimerStore.State.PAUSED)) {
+            val running = TimerStore.state == TimerStore.State.RUNNING
+            builder.addAction(
+                mediaAction(
+                    if (running) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (running) "暂停倒计时" else "继续倒计时",
+                    ACTION_TIMER_TOGGLE,
+                    7204
+                )
+            )
         } else if (!isOverlayActive) {
             NotificationStore.getCurrent()?.actions.orEmpty().take(2).forEach { action ->
                 try {
@@ -472,6 +485,7 @@ class IslandService : Service() {
         const val ACTION_MEDIA_TOGGLE = "com.example.dynamicglass.ACTION_MEDIA_TOGGLE"
         const val ACTION_MEDIA_NEXT = "com.example.dynamicglass.ACTION_MEDIA_NEXT"
         const val ACTION_MEDIA_PREVIOUS = "com.example.dynamicglass.ACTION_MEDIA_PREVIOUS"
+        const val ACTION_TIMER_TOGGLE = "com.example.dynamicglass.ACTION_TIMER_TOGGLE"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
         private const val MAX_RECOVERY_ATTEMPTS = 3
