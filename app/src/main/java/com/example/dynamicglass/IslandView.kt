@@ -200,7 +200,7 @@ class IslandView(context: Context) : View(context) {
                         autoExpandedForCall = true
                     }
                 }
-                CallStateStore.State.IDLE -> {
+                CallStateStore.State.ENDED, CallStateStore.State.IDLE -> {
                     if (autoExpandedForCall) {
                         setExpandedState(false)
                         autoExpandedForCall = false
@@ -791,7 +791,7 @@ class IslandView(context: Context) : View(context) {
             when (CallStateStore.state) {
                 CallStateStore.State.RINGING -> "等待接听 · 请使用系统来电界面"
                 CallStateStore.State.OFFHOOK -> "通话时长  ${CallStateStore.durationLabel()}"
-                CallStateStore.State.IDLE -> "通话已结束"
+                CallStateStore.State.ENDED, CallStateStore.State.IDLE -> "通话已结束"
             }
         } else if (mediaActive && MediaBridge.artist.isNotBlank()) {
             truncate(MediaBridge.artist, 25)
