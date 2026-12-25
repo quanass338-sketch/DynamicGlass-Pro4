@@ -13,7 +13,8 @@ class LiveActivityParserTest {
 
     @Test fun recognizesDistanceOnlyNavigation() {
         val result = LiveActivityParser.parse("打车 / 导航", "剩余 850 米 · 目的地")
-        assertTrue(result.headline.contains("导航"))
+        assertTrue(result.headline.contains("剩余 850 米"))
+        assertTrue(result.detail.contains("目的地"))
     }
 
     @Test fun extractsDeliveryStatusWithoutTreatingStatusAsMerchant() {
