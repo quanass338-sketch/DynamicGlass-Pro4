@@ -3,20 +3,30 @@ package com.example.dynamicglass
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** User-enabled fallback reader, restricted to the explicit app allowlist. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: return
-        if (!ActivityAppAllowlist.isAllowed(this, packageName)) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return
+        if (!ActivityAppAllowlist.isAllowed(this, packageName)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                LiveActivityStore.clearIfPackageChanged(packageName)
+            }
+            return
+        }
 
         val category = ActivityAppAllowlist.apps.firstOrNull { it.packageName == packageName }?.categoryLabel ?: return
         val parts = LinkedHashSet<String>()
-        event.text.forEach { value -> value?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(parts::add) }
+        // Do not copy text-change event payloads: they can contain user-entered
+        // search queries or form contents. Notification/window labels are enough.
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            event.text.forEach { value -> value?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(parts::add) }
+        }
         if (event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             rootInActiveWindow?.let { root ->
                 try { collectVisibleLabels(root, parts, 0) } finally { root.recycle() }
@@ -24,6 +34,7 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
         }
         val summary = parts.joinToString(" · ").take(320)
         if (summary.isNotBlank()) LiveActivityStore.update(packageName, category, summary)
+        else LiveActivityStore.clear(packageName)
     }
 
     private fun collectVisibleLabels(node: AccessibilityNodeInfo, output: MutableSet<String>, depth: Int) {
@@ -43,10 +54,49 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
 
 object LiveActivityStore {
     data class Snapshot(val packageName: String, val category: String, val text: String, val updatedAt: Long)
+
+    private const val STALE_AFTER_MS = 45_000L
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
     @Volatile private var current: Snapshot? = null
-    fun snapshot(): Snapshot? = current
-    fun update(packageName: String, category: String, text: String) {
-        current = Snapshot(packageName, category, text, System.currentTimeMillis())
+
+    fun addListener(listener: () -> Unit) { listeners.addIfAbsent(listener) }
+    fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    fun snapshot(): Snapshot? {
+        val value = current ?: return null
+        if (System.currentTimeMillis() - value.updatedAt > STALE_AFTER_MS) {
+            clear(value.packageName)
+            return null
+        }
+        return value
     }
-    fun clear() { current = null }
+
+    fun update(packageName: String, category: String, text: String) {
+        val normalized = text.trim().take(320)
+        if (normalized.isBlank()) {
+            clear(packageName)
+            return
+        }
+        val old = current
+        if (old?.packageName == packageName && old.category == category && old.text == normalized) return
+        current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
+        notifyListeners()
+    }
+
+    fun clear(packageName: String? = null) {
+        val old = current ?: return
+        if (packageName != null && old.packageName != packageName) return
+        current = null
+        notifyListeners()
+    }
+
+    /** Clear an old app's activity when the user switches to another app. */
+    fun clearIfPackageChanged(activePackageName: String) {
+        val old = current ?: return
+        if (old.packageName != activePackageName) clear(old.packageName)
+    }
+
+    private fun notifyListeners() {
+        listeners.forEach { listener -> runCatching { listener() } }
+    }
 }
