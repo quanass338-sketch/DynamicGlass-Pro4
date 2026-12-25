@@ -13,6 +13,10 @@ data class LiveActivityPresentation(
 )
 
 object LiveActivityFormatter {
+    /** Stable identity for one activity session; changing status text must not replay its entry animation. */
+    fun animationIdentity(snapshot: LiveActivityStore.Snapshot?): String? =
+        snapshot?.let { "${it.packageName}|${it.category}" }
+
     fun format(snapshot: LiveActivityStore.Snapshot?): LiveActivityPresentation? {
         snapshot ?: return null
         val raw = snapshot.text.replace(Regex("\\s+"), " ").trim()
