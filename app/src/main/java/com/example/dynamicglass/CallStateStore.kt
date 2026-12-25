@@ -3,6 +3,8 @@ package com.example.dynamicglass
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -13,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * phone numbers, contacts, or call audio.
  */
 object CallStateStore {
-    enum class State { IDLE, RINGING, OFFHOOK }
+    enum class State { IDLE, RINGING, OFFHOOK, ENDED }
 
     @Volatile
     var state: State = State.IDLE
@@ -24,6 +26,8 @@ object CallStateStore {
         private set
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val finishEndedState = Runnable { update(State.IDLE) }
     private var telephonyManager: TelephonyManager? = null
     private var callback: TelephonyCallback? = null
     @Volatile private var callStartedAtElapsedRealtime: Long = 0L
@@ -80,11 +84,24 @@ object CallStateStore {
         telephonyManager = null
         callback = null
         permissionGranted = false
-        update(State.IDLE)
+        mainHandler.removeCallbacks(finishEndedState)
+        callStartedAtElapsedRealtime = 0L
+        if (state != State.IDLE) {
+            state = State.IDLE
+            listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
+        }
     }
 
     private fun update(next: State) {
+        if (next == State.IDLE && state != State.IDLE && state != State.ENDED) {
+            mainHandler.removeCallbacks(finishEndedState)
+            state = State.ENDED
+            listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
+            mainHandler.postDelayed(finishEndedState, 1800L)
+            return
+        }
         if (state == next) return
+        mainHandler.removeCallbacks(finishEndedState)
         if (next == State.OFFHOOK && state != State.OFFHOOK) {
             callStartedAtElapsedRealtime = SystemClock.elapsedRealtime()
         } else if (next == State.IDLE) {
@@ -107,6 +124,7 @@ object CallStateStore {
     fun displayLabel(): String = when (state) {
         State.RINGING -> "来电中"
         State.OFFHOOK -> "通话中"
+        State.ENDED -> "通话结束"
         State.IDLE -> "通话结束"
     }
 }
