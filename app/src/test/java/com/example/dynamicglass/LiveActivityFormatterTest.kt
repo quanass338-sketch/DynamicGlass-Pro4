@@ -14,6 +14,17 @@ class LiveActivityFormatterTest {
         LiveActivityStore.Snapshot(packageName, category, text, System.currentTimeMillis())
 
     @Test
+    fun statusTextUpdatesKeepTheSameAnimationIdentity() {
+        val first = snapshot("com.sankuai.meituan", "外卖", "骑手已接单")
+        val updated = snapshot("com.sankuai.meituan", "外卖", "骑手配送中")
+        val otherApp = snapshot("com.sdu.didi.psnger", "打车", "司机接驾中")
+
+        assertEquals(LiveActivityFormatter.animationIdentity(first), LiveActivityFormatter.animationIdentity(updated))
+        assertTrue(LiveActivityFormatter.animationIdentity(first) != LiveActivityFormatter.animationIdentity(otherApp))
+        assertEquals(null, LiveActivityFormatter.animationIdentity(null))
+    }
+
+    @Test
     fun recognizesFoodDeliveryProgress() {
         val result = LiveActivityFormatter.format(
             snapshot("com.sankuai.meituan", "外卖", "商家已接单 · 骑手配送中 · 预计 10 分钟送达")
