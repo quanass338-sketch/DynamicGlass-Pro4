@@ -1,0 +1,53 @@
+package com.example.dynamicglass
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class LiveActivityFormatterTest {
+    private fun snapshot(packageName: String, category: String, text: String) =
+        LiveActivityStore.Snapshot(packageName, category, text, System.currentTimeMillis())
+
+    @Test
+    fun recognizesFoodDeliveryProgress() {
+        val result = LiveActivityFormatter.format(
+            snapshot("com.sankuai.meituan", "外卖", "商家已接单 · 骑手配送中 · 预计 10 分钟送达")
+        )
+        assertEquals("外卖", result?.category)
+        assertEquals("骑手配送中", result?.stage)
+        assertTrue(result?.detail?.contains("预计") == true)
+    }
+
+    @Test
+    fun recognizesRideHailingPickup() {
+        val result = LiveActivityFormatter.format(
+            snapshot("com.sdu.didi.psnger", "打车", "司机已到达，请上车")
+        )
+        assertEquals("打车", result?.category)
+        assertEquals("司机已到达", result?.stage)
+    }
+
+    @Test
+    fun recognizesNavigationTurnAndDistance() {
+        val result = LiveActivityFormatter.format(
+            snapshot("com.autonavi.minimap", "打车 / 导航", "前方 300 米右转，预计 5 分钟到达")
+        )
+        assertEquals("导航", result?.category)
+        assertEquals("即将右转", result?.stage)
+        assertTrue(result?.detail?.contains("300 米") == true)
+        assertTrue(result?.detail?.contains("5 分钟") == true)
+    }
+
+    @Test
+    fun keepsFallbackForUnrecognizedAppText() {
+        val result = LiveActivityFormatter.format(
+            snapshot("com.sankuai.meituan", "外卖", "订单状态正在更新")
+        )
+        assertEquals("订单更新", result?.stage)
+    }
+}
