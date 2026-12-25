@@ -203,6 +203,7 @@ class IslandService : Service() {
         TimerStore.addListener(presentationListener)
         CallStateStore.addListener(presentationListener)
         LiveActivityStore.addListener(presentationListener)
+        BatteryStatusStore.addListener(presentationListener)
         isPresentationListenersRegistered = true
         refreshForegroundPresentation()
     }
@@ -214,6 +215,7 @@ class IslandService : Service() {
         TimerStore.removeListener(presentationListener)
         CallStateStore.removeListener(presentationListener)
         LiveActivityStore.removeListener(presentationListener)
+        BatteryStatusStore.removeListener(presentationListener)
         isPresentationListenersRegistered = false
     }
 
