@@ -238,7 +238,7 @@ class IslandService : Service() {
             MediaBridge.canSkipNext.toString(),
             MediaBridge.canSkipPrev.toString(),
             TimerStore.state.name,
-            NotificationStore.getCurrent()?.actions.orEmpty().joinToString("|") { it.label }
+            NotificationStore.getCurrent()?.let { notice -> notice.key + ":" + notice.actions.joinToString("|") { it.label } }.orEmpty()
         ).joinToString("::")
         if (signature == lastForegroundSignature) return
         lastForegroundSignature = signature
@@ -425,13 +425,22 @@ class IslandService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val currentNotice = NotificationStore.getCurrent()
+        val canOpenSourceNotification = !isOverlayActive &&
+            CallStateStore.state != CallStateStore.State.RINGING &&
+            CallStateStore.state != CallStateStore.State.OFFHOOK &&
+            TimerStore.state != TimerStore.State.RUNNING &&
+            TimerStore.state != TimerStore.State.PAUSED &&
+            LiveActivityStore.snapshot() == null &&
+            !MediaBridge.hasActiveSession
+        val sourceIntent = if (canOpenSourceNotification) currentNotice?.contentIntent else null
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else Notification.Builder(this)
         builder.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(openApp)
+            .setContentIntent(sourceIntent ?: openApp)
             .setCategory(if (!isOverlayActive && MediaBridge.hasActiveSession) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
