@@ -152,29 +152,15 @@ class NotificationAccessService : NotificationListenerService() {
      * back into the island. Unrelated system notifications remain available.
      */
     private fun shouldIgnoreNotification(sbn: StatusBarNotification): Boolean {
-        if (sbn.packageName == packageName) return true
-        val systemPackages = setOf(
-            "android",
-            "com.android.systemui",
-            "com.google.android.permissioncontroller",
-            "com.samsung.android.permissioncontroller"
+        val extras = sbn.notification?.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        return NotificationFilterPolicy.shouldIgnore(
+            notificationPackage = sbn.packageName,
+            ownPackage = packageName,
+            title = title,
+            text = text
         )
-        if (sbn.packageName !in systemPackages) return false
-        val extras = sbn.notification?.extras ?: return false
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val content = (title + " " + text).lowercase()
-        val overlayIndicators = listOf(
-            "显示在其他应用上层",
-            "显示在其他应用上方",
-            "正在其他应用上层显示",
-            "显示在顶部",
-            "draw over other apps",
-            "display over other apps",
-            "appear on top",
-            "appearing on top"
-        )
-        return overlayIndicators.any(content::contains)
     }
 
     private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
