@@ -210,10 +210,10 @@ class IslandView(context: Context) : View(context) {
             // animated theme's visual phase tied to its original 80 ms cadence.
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> 16L
-                theme.isAnimated -> 80L
+                theme.isAnimated || LiveActivityStore.snapshot() != null -> 80L
                 else -> return
             }
-            if (theme.isAnimated) {
+            if (theme.isAnimated || LiveActivityStore.snapshot() != null) {
                 phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
@@ -240,6 +240,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
         BatteryStatusStore.addListener(stateUpdateListener)
+        LiveActivityStore.addListener(stateUpdateListener)
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         scheduleAnimationLoop()
@@ -249,6 +250,7 @@ class IslandView(context: Context) : View(context) {
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
+        LiveActivityStore.removeListener(stateUpdateListener)
         TimerStore.removeListener(stateUpdateListener)
         CallStateStore.removeListener(callStateListener)
         handler.removeCallbacks(animRunnable)
@@ -434,6 +436,9 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.TIMER -> "计时 " + TimerStore.formattedRemaining()
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 18) else "媒体播放"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> LiveActivityStore.snapshot()?.let {
+                truncate("${it.category} · ${it.text}", 18)
+            } ?: "实时活动"
             IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
             IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
             IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
@@ -442,7 +447,8 @@ class IslandView(context: Context) : View(context) {
 
         // A small live indicator replaces the old centered product-name label.
         val centerY = height / 2f
-        if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
+        if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.PLAYING_MEDIA ||
+            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
             for (i in 0..3) {
                 val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
                 val x = dp(15f + i * 4f)
