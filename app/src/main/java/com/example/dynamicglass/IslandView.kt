@@ -271,6 +271,7 @@ class IslandView(context: Context) : View(context) {
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
+        callStateListener()
         syncSpecialAnimation()
         scheduleAnimationLoop()
     }
