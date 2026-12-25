@@ -47,7 +47,7 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (shouldIgnoreNotification(sbn)) return
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationPosted()
@@ -128,7 +128,7 @@ class NotificationAccessService : NotificationListenerService() {
         }
         try {
             val list = activeNotifications
-                ?.filter { it.packageName != packageName }
+                ?.filterNot(::shouldIgnoreNotification)
                 ?.mapNotNull { processNotification(it) }
                 ?.sortedByDescending { it.timestamp }
                 .orEmpty()
@@ -145,6 +145,36 @@ class NotificationAccessService : NotificationListenerService() {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to synchronize active notifications", e)
         }
+    }
+
+    /**
+     * Avoid feeding Android/One UI's own overlay-permission status notification
+     * back into the island. Unrelated system notifications remain available.
+     */
+    private fun shouldIgnoreNotification(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName == packageName) return true
+        val systemPackages = setOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.permissioncontroller",
+            "com.samsung.android.permissioncontroller"
+        )
+        if (sbn.packageName !in systemPackages) return false
+        val extras = sbn.notification?.extras ?: return false
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val content = (title + " " + text).lowercase()
+        val overlayIndicators = listOf(
+            "显示在其他应用上层",
+            "显示在其他应用上方",
+            "正在其他应用上层显示",
+            "显示在顶部",
+            "draw over other apps",
+            "display over other apps",
+            "appear on top",
+            "appearing on top"
+        )
+        return overlayIndicators.any(content::contains)
     }
 
     private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
