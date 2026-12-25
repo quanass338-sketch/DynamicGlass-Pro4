@@ -242,6 +242,7 @@ class IslandView(context: Context) : View(context) {
         BatteryStatusStore.addListener(stateUpdateListener)
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
+        LiveActivityStore.addListener(stateUpdateListener)
         scheduleAnimationLoop()
     }
 
@@ -251,6 +252,7 @@ class IslandView(context: Context) : View(context) {
         BatteryStatusStore.removeListener(stateUpdateListener)
         TimerStore.removeListener(stateUpdateListener)
         CallStateStore.removeListener(callStateListener)
+        LiveActivityStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
         val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
@@ -429,12 +431,14 @@ class IslandView(context: Context) : View(context) {
         val notice = NotificationStore.getCurrent()
         val hasMedia = MediaBridge.hasActiveSession
         val battery = BatteryStatusStore.snapshot()
+        val liveActivity = LiveActivityStore.snapshot()
         val label = when (IslandActivityScheduler.primaryActivity()) {
             IslandActivityScheduler.Activity.CALL -> CallStateStore.displayLabel()
             IslandActivityScheduler.Activity.TIMER -> "计时 " + TimerStore.formattedRemaining()
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 18) else "媒体播放"
             IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> liveActivity?.let { "${it.category} · ${truncate(it.text, 24)}" } ?: "实时活动"
             IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
             IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
             IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
@@ -751,6 +755,7 @@ class IslandView(context: Context) : View(context) {
         val notice = queue.current
         val count = queue.totalCount
         val battery = BatteryStatusStore.snapshot()
+        val liveActivity = LiveActivityStore.snapshot()
         if (TimerStore.state != TimerStore.State.IDLE) {
             val timerState = TimerStore.state
             val timerLabel = when (timerState) {
@@ -777,7 +782,8 @@ class IslandView(context: Context) : View(context) {
             val detailProgress = if (notice != null && TimerStore.state == TimerStore.State.IDLE) noticeDetailProgress.coerceIn(0f, 1f) else 0f
             val groupPosition = queue.groupPosition to queue.groupSize
             val noticeLabel = if (notice == null) {
-                battery?.detailLabel()
+                liveActivity?.let { "${it.category} · ${it.text}" }
+                    ?: battery?.detailLabel()
                     ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
             } else {
                 "${truncate(notice.appName, 7)} ${groupPosition.first}/${groupPosition.second} · ${truncate(notice.title.ifBlank { notice.text }, 20)}"
