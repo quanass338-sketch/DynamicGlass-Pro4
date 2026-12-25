@@ -73,7 +73,7 @@ object LiveActivityFormatter {
         hasAny(text, "靠左") -> "靠左行驶"
         hasAny(text, "靠右") -> "靠右行驶"
         hasAny(text, "直行", "继续沿") -> "继续直行"
-        hasAny(text, "导航", "公里", "米", "km", "m") -> "导航中"
+        hasAny(text, "导航", "公里", "千米", "米", "km") || Regex("\\d+(?:\\.\\d+)?\\s*(?:m|米)").containsMatchIn(text) -> "导航中"
         else -> null
     }
 
@@ -86,7 +86,7 @@ object LiveActivityFormatter {
         }
 
     private fun extractNavigationDetail(raw: String): String {
-        val distance = Regex("(?i)\\b\\d+(?:\\.\\d+)?\\s*(?:公里|千米|km|米|m)")
+        val distance = Regex("(?i)\\d+(?:\\.\\d+)?\\s*(?:公里|千米|km|米|m)")
             .find(raw)?.value
         val eta = Regex("(?:预计|约)?\\s*\\d{1,3}\\s*分钟").find(raw)?.value
         return listOfNotNull(distance, eta).joinToString(" · ").ifBlank { raw.take(36) }
