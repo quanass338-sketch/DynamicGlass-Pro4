@@ -540,7 +540,7 @@ class IslandView(context: Context) : View(context) {
 
     private fun syncLiveActivityTransition() {
         val snapshot = LiveActivityStore.snapshot()
-        val identity = snapshot?.let { "${it.packageName}|${it.category}|${it.text}" }
+        val identity = LiveActivityFormatter.animationIdentity(snapshot)
         if (identity == lastLiveActivityIdentity) return
         lastLiveActivityIdentity = identity
         liveActivityTransitionAnimator?.cancel()
@@ -571,7 +571,7 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE:${notice?.key}"
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> "MEDIA:${mediaTextIdentity()}"
-            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE:${LiveActivityStore.snapshot()?.let { it.packageName + it.category + it.text }}"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE:${LiveActivityFormatter.animationIdentity(LiveActivityStore.snapshot())}"
             IslandActivityScheduler.Activity.TIMER -> "TIMER:${TimerStore.state}"
             IslandActivityScheduler.Activity.IDLE -> "IDLE"
         }
