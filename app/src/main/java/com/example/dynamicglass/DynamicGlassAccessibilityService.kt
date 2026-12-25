@@ -82,7 +82,7 @@ object LiveActivityStore {
             return
         }
         val old = current
-        val changed = old?.packageName != packageName || old.category != category || old.text != normalized
+        val changed = old == null || old.packageName != packageName || old.category != category || old.text != normalized
         current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
         expiryHandler.removeCallbacks(expiryRunnable)
         expiryHandler.postDelayed(expiryRunnable, STALE_AFTER_MS)
