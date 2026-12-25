@@ -363,8 +363,15 @@ class IslandView(context: Context) : View(context) {
      * Shared trailing-space calculation for notification text and its controls.
      * Keep this in sync with the actual action/undo/navigation hit targets.
      */
+    private fun liveActivityOwnsNoticePreview(notice: NoticeItem?): Boolean =
+        TimerStore.state == TimerStore.State.IDLE &&
+            notice?.otpCode == null &&
+            LiveActivityStore.snapshot() != null
+
     private fun notificationControlsWidth(notice: NoticeItem?, count: Int): Float = when {
         NotificationStore.hasUndo() -> dp(70f)
+        liveActivityOwnsNoticePreview(notice) && count > 1 -> dp(82f)
+        liveActivityOwnsNoticePreview(notice) -> dp(8f)
         (notice?.actions?.size ?: 0) > 1 -> dp(116f)
         notice?.actions?.isNotEmpty() == true -> dp(62f)
         count > 1 -> dp(82f)
@@ -1066,7 +1073,8 @@ class IslandView(context: Context) : View(context) {
         }
 
         // Undo temporarily owns the trailing control area to avoid overlapping action/page buttons.
-        val actions = if (NotificationStore.hasUndo() || TimerStore.state != TimerStore.State.IDLE) emptyList() else notice?.actions.orEmpty()
+        val actions = if (NotificationStore.hasUndo() || TimerStore.state != TimerStore.State.IDLE ||
+            liveActivityOwnsNoticePreview(notice)) emptyList() else notice?.actions.orEmpty()
         if (actions.isNotEmpty()) {
             drawAction(canvas, firstActionRect, actions.getOrNull(0)?.label)
             drawAction(canvas, secondActionRect, actions.getOrNull(1)?.label)
@@ -1252,9 +1260,11 @@ class IslandView(context: Context) : View(context) {
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
             noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null && TimerStore.state == TimerStore.State.IDLE && NotificationStore.getCurrent()?.otpCode == null -> TouchTarget.NOTICE_DETAIL
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
+                (liveActivityOwnsNoticePreview(NotificationStore.getCurrent()) ||
+                    NotificationStore.getCurrent()?.actions.isNullOrEmpty()) -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
+                (liveActivityOwnsNoticePreview(NotificationStore.getCurrent()) ||
+                    NotificationStore.getCurrent()?.actions.isNullOrEmpty()) -> TouchTarget.NOTICE_NEXT
             firstActionRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
             secondActionRect.contains(x, y) && !NotificationStore.hasUndo() && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
