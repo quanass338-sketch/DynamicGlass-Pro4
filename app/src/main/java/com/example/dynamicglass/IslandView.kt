@@ -147,11 +147,15 @@ class IslandView(context: Context) : View(context) {
     private var liveActivityTransitionProgress = 1f
     private var liveActivityTransitionAnimator: ValueAnimator? = null
     private var lastLiveActivityIdentity: String? = null
+    private var specialMotionProgress = 1f
+    private var specialMotionAnimator: ValueAnimator? = null
+    private var lastSpecialIdentity: String? = null
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncAlbumArtTransition()
             syncLiveActivityTransition()
+            syncSpecialAnimation()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
@@ -188,6 +192,7 @@ class IslandView(context: Context) : View(context) {
     }
     private val callStateListener: () -> Unit = {
         if (!isPaused) {
+            syncSpecialAnimation()
             when (CallStateStore.state) {
                 CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK -> {
                     if (!expanded) {
@@ -247,6 +252,7 @@ class IslandView(context: Context) : View(context) {
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
+        syncSpecialAnimation()
         scheduleAnimationLoop()
     }
 
@@ -272,6 +278,8 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
         liveActivityTransitionAnimator?.cancel()
+        specialMotionAnimator?.cancel()
+        specialMotionAnimator = null
         albumArtTransitionAnimator = null
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
@@ -452,7 +460,8 @@ class IslandView(context: Context) : View(context) {
 
         // A small live indicator replaces the old centered product-name label.
         val centerY = height / 2f
-        if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+        if (primaryActivity == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
             for (i in 0..3) {
                 val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
                 val x = dp(15f + i * 4f)
@@ -460,7 +469,7 @@ class IslandView(context: Context) : View(context) {
                     centerY + barHeight / 2f, dp(2f), dp(2f), accentPaint)
             }
         } else {
-            canvas.drawCircle(dp(21f), centerY, dp(4f), accentPaint)
+            drawSpecialIndicator(canvas, primaryActivity, centerY)
         }
 
         textPaint.textSize = dp(11.5f)
@@ -512,6 +521,96 @@ class IslandView(context: Context) : View(context) {
             }
             start()
         }
+    }
+
+    private fun syncSpecialAnimation() {
+        val activity = IslandActivityScheduler.primaryActivity()
+        val notice = NotificationStore.getCurrent()
+        val battery = BatteryStatusStore.snapshot()
+        val identity = when (activity) {
+            IslandActivityScheduler.Activity.CALL -> "CALL:${CallStateStore.state}"
+            IslandActivityScheduler.Activity.OTP -> "OTP:${notice?.key}:${notice?.otpCode}"
+            IslandActivityScheduler.Activity.BATTERY -> "BATTERY:${battery?.charging}"
+            IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE:${notice?.key}"
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA -> "MEDIA:${mediaTextIdentity()}"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE:${LiveActivityStore.snapshot()?.let { it.packageName + it.category + it.text }}"
+            IslandActivityScheduler.Activity.TIMER -> "TIMER:${TimerStore.state}"
+            IslandActivityScheduler.Activity.IDLE -> "IDLE"
+        }
+        if (identity == lastSpecialIdentity) return
+        lastSpecialIdentity = identity
+        specialMotionAnimator?.cancel()
+        specialMotionAnimator = null
+        specialMotionProgress = 0f
+        if (!isAttachedToWindow || isPaused) {
+            specialMotionProgress = 1f
+            invalidate()
+            return
+        }
+        specialMotionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (activity == IslandActivityScheduler.Activity.CALL &&
+                CallStateStore.state == CallStateStore.State.RINGING) 820L else 320L
+            interpolator = DecelerateInterpolator()
+            if (activity == IslandActivityScheduler.Activity.CALL &&
+                CallStateStore.state == CallStateStore.State.RINGING) {
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+            }
+            addUpdateListener { animator ->
+                specialMotionProgress = animator.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
+        val x = dp(21f)
+        val progress = specialMotionProgress.coerceIn(0f, 1f)
+        val scale = when (activity) {
+            IslandActivityScheduler.Activity.OTP -> 0.78f + 0.22f * progress
+            IslandActivityScheduler.Activity.BATTERY -> 0.92f + 0.08f * progress
+            else -> 1f
+        }
+        val save = canvas.save()
+        canvas.scale(scale, scale, x, centerY)
+        when (activity) {
+            IslandActivityScheduler.Activity.CALL -> {
+                if (CallStateStore.state == CallStateStore.State.RINGING) {
+                    val previousAlpha = accentPaint.alpha
+                    accentPaint.alpha = ((1f - progress) * 150f).toInt().coerceIn(0, 150)
+                    val radius = dp(5f + 7f * progress)
+                    canvas.drawCircle(x, centerY, radius, accentPaint)
+                    accentPaint.alpha = previousAlpha
+                }
+                val oldSize = textPaint.textSize
+                val oldAlign = textPaint.textAlign
+                textPaint.textSize = dp(13f)
+                textPaint.textAlign = Paint.Align.CENTER
+                val glyph = if (CallStateStore.state == CallStateStore.State.RINGING) "☎" else "●"
+                canvas.drawText(glyph, x, centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                textPaint.textSize = oldSize
+                textPaint.textAlign = oldAlign
+            }
+            IslandActivityScheduler.Activity.BATTERY -> {
+                if (BatteryStatusStore.snapshot()?.charging == true) {
+                    val oldSize = textPaint.textSize
+                    val oldAlign = textPaint.textAlign
+                    textPaint.textSize = dp(15f)
+                    textPaint.textAlign = Paint.Align.CENTER
+                    canvas.drawText("ϟ", x, centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                    textPaint.textSize = oldSize
+                    textPaint.textAlign = oldAlign
+                } else canvas.drawCircle(x, centerY, dp(4f), accentPaint)
+            }
+            IslandActivityScheduler.Activity.OTP -> {
+                canvas.drawCircle(x, centerY, dp(4.5f), accentPaint)
+                canvas.drawCircle(x, centerY, dp(1.7f), backgroundPaint)
+            }
+            else -> canvas.drawCircle(x, centerY, dp(4f), accentPaint)
+        }
+        canvas.restoreToCount(save)
     }
 
     /**
