@@ -1,6 +1,8 @@
 package com.example.dynamicglass
 
 import android.accessibilityservice.AccessibilityService
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CopyOnWriteArrayList
@@ -57,6 +59,8 @@ object LiveActivityStore {
 
     private const val STALE_AFTER_MS = 45_000L
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val expiryHandler = Handler(Looper.getMainLooper())
+    private val expiryRunnable = Runnable { snapshot() }
     @Volatile private var current: Snapshot? = null
 
     fun addListener(listener: () -> Unit) { listeners.addIfAbsent(listener) }
@@ -78,15 +82,18 @@ object LiveActivityStore {
             return
         }
         val old = current
-        if (old?.packageName == packageName && old.category == category && old.text == normalized) return
+        val changed = old?.packageName != packageName || old.category != category || old.text != normalized
         current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
-        notifyListeners()
+        expiryHandler.removeCallbacks(expiryRunnable)
+        expiryHandler.postDelayed(expiryRunnable, STALE_AFTER_MS)
+        if (changed) notifyListeners()
     }
 
     fun clear(packageName: String? = null) {
         val old = current ?: return
         if (packageName != null && old.packageName != packageName) return
         current = null
+        expiryHandler.removeCallbacks(expiryRunnable)
         notifyListeners()
     }
 
