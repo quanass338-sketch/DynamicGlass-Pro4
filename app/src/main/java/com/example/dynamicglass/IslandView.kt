@@ -20,6 +20,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Toast
 import android.widget.EditText
 import android.text.InputType
@@ -43,6 +44,8 @@ class IslandView(context: Context) : View(context) {
     private var expanded = false
     private var expansionProgress = 0f
     private var expansionAnimator: ValueAnimator? = null
+    private var capsulePressAnimator: ValueAnimator? = null
+    private var capsulePressScale = 1f
     private var autoExpandedForCall = false
     private var phase = 0f
     private var isPaused = false
@@ -268,6 +271,9 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
+        capsulePressAnimator?.cancel()
+        capsulePressAnimator = null
+        capsulePressScale = 1f
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
         observedMediaTextIdentity = mediaTextIdentity()
@@ -401,6 +407,8 @@ class IslandView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val pressSave = canvas.save()
+        canvas.scale(capsulePressScale, capsulePressScale, width / 2f, height / 2f)
         val radius = if (expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) dp(34f) else height / 2f
 
         // Flat Dynamic Island finish: opaque pure-black surface with no glass
@@ -430,6 +438,7 @@ class IslandView(context: Context) : View(context) {
             drawExpanded(canvas)
             canvas.restoreToCount(save)
         }
+        canvas.restoreToCount(pressSave)
     }
 
     private fun drawCollapsed(canvas: Canvas) {
@@ -978,6 +987,33 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(noticeCanvasSave)
     }
 
+    /** Subtle physical press feedback without changing the capsule's matte-black finish. */
+    private fun animateCapsulePress(pressed: Boolean) {
+        capsulePressAnimator?.cancel()
+        val target = if (pressed) 0.965f else 1f
+        capsulePressAnimator = ValueAnimator.ofFloat(capsulePressScale, target).apply {
+            duration = if (pressed) 105L else 230L
+            interpolator = if (pressed) DecelerateInterpolator() else OvershootInterpolator(1.35f)
+            addUpdateListener { animator ->
+                capsulePressScale = animator.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (capsulePressAnimator === this@apply) {
+                        capsulePressScale = target
+                        capsulePressAnimator = null
+                        invalidate()
+                    }
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (capsulePressAnimator === this@apply) capsulePressAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     private fun setExpandedState(targetExpanded: Boolean) {
         if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
         expanded = targetExpanded
@@ -1198,6 +1234,7 @@ class IslandView(context: Context) : View(context) {
                 downX = event.x
                 downY = event.y
                 pressedTarget = hitTest(event.x, event.y)
+                if (pressedTarget == TouchTarget.CAPSULE) animateCapsulePress(true)
                 invalidate()
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
                     isSeekingMedia = true
@@ -1217,6 +1254,7 @@ class IslandView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                animateCapsulePress(false)
                 if (isSeekingMedia) {
                     // A canceled gesture must not leave an intermediate remote seek applied.
                     if (hasDispatchedMediaSeek && isSeekSessionCurrent()) {
@@ -1229,6 +1267,7 @@ class IslandView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                animateCapsulePress(false)
                 if (isSeekingMedia) {
                     updateMediaSeekPreview(event.x, dispatch = false)
                     if (isSeekSessionCurrent()) {
