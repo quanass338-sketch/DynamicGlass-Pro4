@@ -207,6 +207,7 @@ class IslandView(context: Context) : View(context) {
                     }
                 }
             }
+            scheduleAnimationLoop()
             invalidate()
         }
     }
@@ -219,6 +220,7 @@ class IslandView(context: Context) : View(context) {
             // animated theme's visual phase tied to its original 80 ms cadence.
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> 16L
+                expanded && CallStateStore.state == CallStateStore.State.OFFHOOK -> 1000L
                 theme.isAnimated -> 80L
                 else -> return
             }
@@ -234,7 +236,8 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (expanded && MediaBridge.isPlaying)) {
+        if (theme.isAnimated || (expanded && MediaBridge.isPlaying) ||
+            (expanded && CallStateStore.state == CallStateStore.State.OFFHOOK)) {
             handler.post(animRunnable)
         }
     }
@@ -785,7 +788,11 @@ class IslandView(context: Context) : View(context) {
         }
         val mediaTitle = if (callDominant) CallStateStore.displayLabel() else if (mediaActive && MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 22) else "未在播放"
         val artist = if (callDominant) {
-            if (CallStateStore.state == CallStateStore.State.RINGING) "系统来电状态" else "系统通话状态"
+            when (CallStateStore.state) {
+                CallStateStore.State.RINGING -> "等待接听 · 请使用系统来电界面"
+                CallStateStore.State.OFFHOOK -> "通话时长  ${CallStateStore.durationLabel()}"
+                CallStateStore.State.IDLE -> "通话已结束"
+            }
         } else if (mediaActive && MediaBridge.artist.isNotBlank()) {
             truncate(MediaBridge.artist, 25)
         } else if (mediaActive) {
@@ -802,6 +809,12 @@ class IslandView(context: Context) : View(context) {
             val callGlyph = if (CallStateStore.state == CallStateStore.State.RINGING) "☎" else "●"
             canvas.drawText(callGlyph, albumArtRect.centerX() - textPaint.measureText(callGlyph) / 2f,
                 albumArtRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+            if (CallStateStore.state == CallStateStore.State.OFFHOOK) {
+                val duration = CallStateStore.durationLabel()
+                secondaryPaint.textSize = dp(9.5f)
+                canvas.drawText(duration, albumArtRect.centerX() - secondaryPaint.measureText(duration) / 2f,
+                    albumArtRect.bottom + dp(14f), secondaryPaint)
+            }
         } else {
             drawAlbumArtTransition(canvas)
         }
