@@ -20,6 +20,8 @@ object LiveActivityParser {
         return when {
             category.contains("音乐") -> parseMusic(tokens)
             category.contains("外卖") -> parseDelivery(tokens, all)
+            category.contains("打车") && category.contains("导航") ->
+                if (hasNavigationInstruction(all)) parseNavigation(tokens, all) else parseRide(tokens, all)
             category.contains("打车") -> parseRide(tokens, all)
             category.contains("导航") -> parseNavigation(tokens, all)
             else -> LiveActivityContent(tokens.firstOrNull() ?: "实时活动", tokens.getOrNull(1).orEmpty(), "进行中")
@@ -54,6 +56,10 @@ object LiveActivityParser {
             ?: tokens.firstOrNull { it != status }
         return LiveActivityContent((status ?: "行程进行中").take(36), (detail ?: "行程状态更新").take(48), status ?: "行程中")
     }
+
+    private fun hasNavigationInstruction(text: String): Boolean =
+        Regex("(?:前方)?(?:\\d+(?:\\.\\d+)?\\s*)?(?:米|公里)?(?:后)?(?:直行|左转|右转|靠左|靠右|掉头|进入环岛|驶出高速)|距离目的地|到达目的地")
+            .containsMatchIn(text)
 
     private fun parseNavigation(tokens: List<String>, all: String): LiveActivityContent {
         val instruction = find(all, listOf(
