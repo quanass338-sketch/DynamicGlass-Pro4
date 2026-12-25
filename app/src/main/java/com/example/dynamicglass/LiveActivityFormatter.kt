@@ -32,7 +32,7 @@ object LiveActivityFormatter {
         } ?: fallbackStage(snapshot.category, raw)
 
         val detail = when {
-            stage == "导航中" -> extractNavigationDetail(raw)
+            snapshot.category.contains("导航") -> extractNavigationDetail(raw)
             else -> extractUsefulDetail(raw, stage)
         }
         val category = when {
