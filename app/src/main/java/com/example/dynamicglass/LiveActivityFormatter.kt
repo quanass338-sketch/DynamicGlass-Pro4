@@ -86,7 +86,7 @@ object LiveActivityFormatter {
         }
 
     private fun extractNavigationDetail(raw: String): String {
-        val distance = Regex("(?i)\\b\\d+(?:\\.\\d+)?\\s*(?:公里|千米|km|米|m)\\b?")
+        val distance = Regex("(?i)\\b\\d+(?:\\.\\d+)?\\s*(?:公里|千米|km|米|m)")
             .find(raw)?.value
         val eta = Regex("(?:预计|约)?\\s*\\d{1,3}\\s*分钟").find(raw)?.value
         return listOfNotNull(distance, eta).joinToString(" · ").ifBlank { raw.take(36) }
