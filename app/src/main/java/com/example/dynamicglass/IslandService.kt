@@ -13,6 +13,8 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -26,6 +28,45 @@ class IslandService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
+    private val recoveryHandler = Handler(Looper.getMainLooper())
+    private var recoveryAttempts = 0
+    private val overlayRecoveryRunnable = object : Runnable {
+        override fun run() {
+            if (!Settings.canDrawOverlays(this@IslandService)) {
+                cleanupResources()
+                stopSelf()
+                return
+            }
+            islandView?.let { staleView ->
+                staleView.pauseAnimation()
+                try { windowManager?.removeView(staleView) }
+                catch (e: Exception) { Log.w(TAG, "Removing stale overlay before recovery failed", e) }
+            }
+            islandView = null
+            layoutParams = null
+            val recovered = showIsland()
+            isRunning = recovered
+            if (recovered) {
+                recoveryAttempts = 0
+                Log.i(TAG, "Overlay view recovered")
+            } else {
+                recoveryAttempts++
+                if (recoveryAttempts < MAX_RECOVERY_ATTEMPTS) {
+                    recoveryHandler.postDelayed(this, RECOVERY_RETRY_DELAY_MS)
+                } else {
+                    Log.e(TAG, "Overlay recovery exhausted after $recoveryAttempts attempts")
+                }
+            }
+        }
+    }
+
+    private fun scheduleOverlayRecovery() {
+        if (!Settings.canDrawOverlays(this)) return
+        if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) recoveryAttempts = 0
+        if (!recoveryHandler.hasCallbacks(overlayRecoveryRunnable)) {
+            recoveryHandler.postDelayed(overlayRecoveryRunnable, RECOVERY_INITIAL_DELAY_MS)
+        }
+    }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -79,8 +120,8 @@ class IslandService : Service() {
         val shown = showIsland()
         isRunning = shown
         if (!shown) {
-            cleanupResources()
-            stopSelf()
+            Log.w(TAG, "Initial overlay attach failed; scheduling bounded recovery")
+            scheduleOverlayRecovery()
         }
     }
 
@@ -96,9 +137,8 @@ class IslandService : Service() {
             val shown = showIsland()
             isRunning = shown
             if (!shown) {
-                cleanupResources()
-                stopSelf()
-                return START_NOT_STICKY
+                Log.w(TAG, "Overlay attach failed during start; scheduling bounded recovery")
+                scheduleOverlayRecovery()
             }
         } else {
             updatePositionIfNeeded()
@@ -125,7 +165,10 @@ class IslandService : Service() {
             params.gravity = targetGravity
             params.y = targetY
             try { wm.updateViewLayout(view, params) }
-            catch (e: Exception) { Log.w(TAG, "updateViewLayout failed", e) }
+            catch (e: Exception) {
+                Log.w(TAG, "updateViewLayout failed; scheduling overlay recovery", e)
+                scheduleOverlayRecovery()
+            }
         }
     }
 
@@ -208,6 +251,8 @@ class IslandService : Service() {
     }
 
     private fun cleanupResources() {
+        recoveryHandler.removeCallbacks(overlayRecoveryRunnable)
+        recoveryAttempts = 0
         isRunning = false
         QuickActionsHelper.unregisterTorchCallback(this, this)
         CallStateStore.stop()
@@ -271,6 +316,9 @@ class IslandService : Service() {
         const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
+        private const val MAX_RECOVERY_ATTEMPTS = 3
+        private const val RECOVERY_INITIAL_DELAY_MS = 700L
+        private const val RECOVERY_RETRY_DELAY_MS = 1_200L
         @Volatile var isRunning: Boolean = false
             private set
     }
