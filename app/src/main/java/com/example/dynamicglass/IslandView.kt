@@ -305,9 +305,9 @@ class IslandView(context: Context) : View(context) {
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
-        val expandedWidthDp = (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val expandedWidthDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
-        val expandedHeightDp = 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+        val expandedHeightDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
@@ -374,14 +374,27 @@ class IslandView(context: Context) : View(context) {
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
         noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, dp(73f + 49f * detailProgress))
-        albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
-        mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
-        mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
+        val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
+        if (mediaShowcase) {
+            val controlY = dp(184f)
+            val controlSize = dp(38f)
+            val center = w / 2f
+            playMediaRect.set(center - controlSize / 2f, controlY, center + controlSize / 2f, controlY + controlSize)
+            prevMediaRect.set(center - dp(82f), controlY + dp(3f), center - dp(44f), controlY + dp(35f))
+            nextMediaRect.set(center + dp(44f), controlY + dp(3f), center + dp(82f), controlY + dp(35f))
+            mediaProgressRect.set(dp(28f), dp(143f), w - dp(28f), dp(145f))
+            mediaProgressHitRect.set(mediaProgressRect.left, dp(134f), mediaProgressRect.right, dp(153f))
+            albumArtRect.set(dp(12f), dp(12f), dp(42f), dp(42f))
+        } else {
+            albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
+            mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
+            mediaProgressHitRect.set(mediaProgressRect.left, dp(33f), mediaProgressRect.right, dp(44f))
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val radius = height / 2f
+        val radius = if (expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) dp(34f) else height / 2f
 
         // Flat Dynamic Island finish: opaque pure-black surface with no glass
         // tint, gradient, reflective rim, glow, or decorative border.
@@ -563,9 +576,64 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(save)
     }
 
+    /**
+     * Full-width offline media surface, using the active MediaSession artwork.
+     * Metadata, seek track and transport controls form a dedicated player layout.
+     */
+    private fun drawExpandedMediaShowcase(canvas: Canvas) {
+        val art = MediaBridge.albumArt?.takeUnless { it.isRecycled }
+        if (art != null) {
+            canvas.drawBitmap(art, null, capsuleRect, albumArtPaint)
+        } else {
+            controlPaint.color = Color.rgb(22, 24, 29)
+            controlPaint.alpha = 255
+            canvas.drawRoundRect(capsuleRect, dp(34f), dp(34f), controlPaint)
+        }
+        controlPaint.color = Color.BLACK
+        controlPaint.alpha = 174
+        canvas.drawRoundRect(capsuleRect, dp(34f), dp(34f), controlPaint)
+        controlPaint.alpha = 255
+        controlPaint.color = Color.WHITE
+
+        val title = if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 42) else "正在播放"
+        val artist = MediaBridge.artist.ifBlank { if (MediaBridge.isPlaying) "正在播放" else "已暂停" }
+        textPaint.textSize = dp(17f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(fitText(title, width - dp(44f), textPaint), width / 2f, dp(91f), textPaint)
+        secondaryPaint.textSize = dp(12f)
+        secondaryPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        secondaryPaint.textAlign = Paint.Align.LEFT
+
+        val position = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
+        val duration = MediaBridge.durationMs.coerceAtLeast(0L)
+        val fraction = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+        val track = RectF(mediaProgressRect).apply { inset(0f, -dp(2f)) }
+        controlPaint.alpha = 120
+        canvas.drawRoundRect(track, dp(3f), dp(3f), controlPaint)
+        if (fraction > 0f) {
+            val filled = RectF(track.left, track.top, track.left + track.width() * fraction, track.bottom)
+            canvas.drawRoundRect(filled, dp(3f), dp(3f), accentPaint)
+        }
+        secondaryPaint.textSize = dp(10f)
+        canvas.drawText(formatMediaTime(position), track.left, dp(164f), secondaryPaint)
+        val total = formatMediaTime(duration)
+        canvas.drawText(total, track.right - secondaryPaint.measureText(total), dp(164f), secondaryPaint)
+
+        drawControl(canvas, prevMediaRect, "◀", MediaBridge.canSkipPrev)
+        drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
+            if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
+        drawControl(canvas, nextMediaRect, "▶", MediaBridge.canSkipNext)
+    }
+
     private fun drawExpanded(canvas: Canvas) {
         val callDominant = IslandActivityScheduler.isCallDominant()
         val mediaActive = MediaBridge.hasActiveSession && !callDominant
+        if (mediaActive) {
+            drawExpandedMediaShowcase(canvas)
+            return
+        }
         val mediaTitle = if (callDominant) CallStateStore.displayLabel() else if (mediaActive && MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 22) else "未在播放"
         val artist = if (callDominant) {
             if (CallStateStore.state == CallStateStore.State.RINGING) "系统来电状态" else "系统通话状态"
