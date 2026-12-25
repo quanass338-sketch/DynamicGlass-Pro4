@@ -3,6 +3,7 @@ package com.example.dynamicglass
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import java.util.concurrent.CopyOnWriteArrayList
@@ -25,6 +26,7 @@ object CallStateStore {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private var telephonyManager: TelephonyManager? = null
     private var callback: TelephonyCallback? = null
+    @Volatile private var callStartedAtElapsedRealtime: Long = 0L
 
     fun addListener(listener: () -> Unit) {
         if (!listeners.contains(listener)) listeners.add(listener)
@@ -83,8 +85,23 @@ object CallStateStore {
 
     private fun update(next: State) {
         if (state == next) return
+        if (next == State.OFFHOOK && state != State.OFFHOOK) {
+            callStartedAtElapsedRealtime = SystemClock.elapsedRealtime()
+        } else if (next == State.IDLE) {
+            callStartedAtElapsedRealtime = 0L
+        }
         state = next
         listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
+    }
+
+    fun durationLabel(): String {
+        if (state != State.OFFHOOK || callStartedAtElapsedRealtime <= 0L) return "00:00"
+        val seconds = ((SystemClock.elapsedRealtime() - callStartedAtElapsedRealtime).coerceAtLeast(0L) / 1000L)
+        val hours = seconds / 3600L
+        val minutes = (seconds % 3600L) / 60L
+        val remainder = seconds % 60L
+        return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, remainder)
+        else "%02d:%02d".format(minutes, remainder)
     }
 
     fun displayLabel(): String = when (state) {
