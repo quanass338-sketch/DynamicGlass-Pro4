@@ -144,10 +144,14 @@ class IslandView(context: Context) : View(context) {
     private var hasDispatchedMediaSeek = false
     private val mediaSeekThrottle = MediaSeekThrottle()
     private var transitionIncomingKey: String? = null
+    private var liveActivityTransitionProgress = 1f
+    private var liveActivityTransitionAnimator: ValueAnimator? = null
+    private var lastLiveActivityIdentity: String? = null
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncAlbumArtTransition()
+            syncLiveActivityTransition()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
@@ -267,6 +271,7 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator?.cancel()
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
+        liveActivityTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
@@ -432,13 +437,14 @@ class IslandView(context: Context) : View(context) {
         val hasMedia = MediaBridge.hasActiveSession
         val battery = BatteryStatusStore.snapshot()
         val liveActivity = LiveActivityStore.snapshot()
+        val livePresentation = LiveActivityFormatter.format(liveActivity)
         val label = when (IslandActivityScheduler.primaryActivity()) {
             IslandActivityScheduler.Activity.CALL -> CallStateStore.displayLabel()
             IslandActivityScheduler.Activity.TIMER -> "计时 " + TimerStore.formattedRemaining()
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 18) else "媒体播放"
             IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
-            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> liveActivity?.let { "${it.category} · ${truncate(it.text, 24)}" } ?: "实时活动"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> livePresentation?.compactLabel?.let { truncate(it, 30) } ?: "实时活动"
             IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
             IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
             IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
@@ -468,8 +474,16 @@ class IslandView(context: Context) : View(context) {
         val rightTextX = width / 2f + cameraGapHalf
         val rightTextWidth = (width - dp(14f) - rightTextX).coerceAtLeast(0f)
         val (leftLabel, rightLabel) = splitTextAroundCamera(label, leftTextWidth, rightTextWidth, textPaint)
+        val isLiveActivity = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY
+        val liveAlpha = if (isLiveActivity) (255f * liveActivityTransitionProgress).toInt().coerceIn(0, 255) else 255
+        val originalTextAlpha = textPaint.alpha
+        textPaint.alpha = liveAlpha
+        val liveSave = if (isLiveActivity) canvas.save() else -1
+        if (isLiveActivity) canvas.translate(0f, dp((1f - liveActivityTransitionProgress) * 4f))
         if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline, textPaint)
         if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline, textPaint)
+        if (isLiveActivity) canvas.restoreToCount(liveSave)
+        textPaint.alpha = originalTextAlpha
 
         if (hasMedia || notice != null) {
             val dotX = width - dp(14f)
@@ -477,6 +491,28 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+
+    private fun syncLiveActivityTransition() {
+        val snapshot = LiveActivityStore.snapshot()
+        val identity = snapshot?.let { "${it.packageName}|${it.category}|${it.text}" }
+        if (identity == lastLiveActivityIdentity) return
+        lastLiveActivityIdentity = identity
+        liveActivityTransitionAnimator?.cancel()
+        liveActivityTransitionProgress = if (identity == null) 1f else 0f
+        if (identity == null) {
+            invalidate()
+            return
+        }
+        liveActivityTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                liveActivityTransitionProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
 
     /**
      * Start a transition only when the actual bitmap reference changes.
@@ -756,6 +792,7 @@ class IslandView(context: Context) : View(context) {
         val count = queue.totalCount
         val battery = BatteryStatusStore.snapshot()
         val liveActivity = LiveActivityStore.snapshot()
+        val livePresentation = LiveActivityFormatter.format(liveActivity)
         if (TimerStore.state != TimerStore.State.IDLE) {
             val timerState = TimerStore.state
             val timerLabel = when (timerState) {
@@ -778,6 +815,23 @@ class IslandView(context: Context) : View(context) {
             secondaryPaint.textSize = dp(9f)
             canvas.drawText("复制", otpRect.right - dp(31f),
                 otpRect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f, secondaryPaint)
+        } else if (livePresentation != null) {
+            val activitySave = canvas.save()
+            val progress = liveActivityTransitionProgress.coerceIn(0f, 1f)
+            canvas.translate(0f, dp((1f - progress) * 5f))
+            val oldAlpha = textPaint.alpha
+            val oldSecondaryAlpha = secondaryPaint.alpha
+            textPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
+            secondaryPaint.alpha = textPaint.alpha
+            secondaryPaint.textSize = dp(9f)
+            canvas.drawText(fitText("${livePresentation.category} · 实时活动", width - dp(28f), secondaryPaint), dp(14f), dp(61f), secondaryPaint)
+            textPaint.textSize = dp(12f)
+            canvas.drawText(fitText(livePresentation.stage, width - dp(28f), textPaint), dp(14f), dp(80f), textPaint)
+            secondaryPaint.textSize = dp(9.5f)
+            canvas.drawText(fitText(livePresentation.detail, width - dp(28f), secondaryPaint), dp(14f), dp(98f), secondaryPaint)
+            textPaint.alpha = oldAlpha
+            secondaryPaint.alpha = oldSecondaryAlpha
+            canvas.restoreToCount(activitySave)
         } else {
             val detailProgress = if (notice != null && TimerStore.state == TimerStore.State.IDLE) noticeDetailProgress.coerceIn(0f, 1f) else 0f
             val groupPosition = queue.groupPosition to queue.groupSize
