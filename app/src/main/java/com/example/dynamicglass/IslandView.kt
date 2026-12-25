@@ -641,31 +641,95 @@ class IslandView(context: Context) : View(context) {
 
     private fun drawExpandedLiveActivity(canvas: Canvas) {
         val activity = LiveActivityStore.snapshot() ?: return
-        controlPaint.color = Color.rgb(24, 26, 31)
+        controlPaint.color = Color.rgb(12, 13, 16)
         controlPaint.alpha = 255
         val panel = RectF(dp(12f), dp(10f), width - dp(12f), height - dp(10f))
         canvas.drawRoundRect(panel, dp(22f), dp(22f), controlPaint)
 
+        // Category-specific motion is driven by the same local activity phase;
+        // no network request or fabricated status transition is involved.
+        val centerX = dp(31f)
+        val centerY = dp(43f)
+        when {
+            activity.category.contains("导航") -> {
+                val direction = when {
+                    activity.headline.contains("左转") || activity.headline.contains("靠左") -> -90f
+                    activity.headline.contains("右转") || activity.headline.contains("靠右") -> 90f
+                    activity.headline.contains("掉头") -> 180f
+                    else -> 0f
+                }
+                val save = canvas.save()
+                canvas.rotate(direction, centerX, centerY)
+                val arrow = Path().apply {
+                    moveTo(centerX, centerY - dp(10f))
+                    lineTo(centerX + dp(8f), centerY + dp(5f))
+                    lineTo(centerX + dp(2.5f), centerY + dp(3f))
+                    lineTo(centerX + dp(2.5f), centerY + dp(10f))
+                    lineTo(centerX - dp(2.5f), centerY + dp(10f))
+                    lineTo(centerX - dp(2.5f), centerY + dp(3f))
+                    lineTo(centerX - dp(8f), centerY + dp(5f))
+                    close()
+                }
+                accentPaint.color = Color.WHITE
+                canvas.drawPath(arrow, accentPaint)
+                canvas.restoreToCount(save)
+            }
+            activity.category.contains("外卖") -> {
+                val pulse = 0.55f + 0.45f * sin(phase.toDouble()).toFloat()
+                accentPaint.color = Color.WHITE
+                canvas.drawCircle(centerX, centerY, dp(5f + pulse * 2f), accentPaint)
+                for (i in 0..2) {
+                    val x = centerX + dp(12f + i * 5f)
+                    val alpha = (90 + 165 * (0.5f + 0.5f * sin(phase + i * 0.8f))).toInt().coerceIn(0, 255)
+                    accentPaint.alpha = alpha
+                    canvas.drawCircle(x, centerY, dp(2f), accentPaint)
+                }
+                accentPaint.alpha = 255
+            }
+            activity.category.contains("打车") -> {
+                accentPaint.color = Color.WHITE
+                val pulse = 0.5f + 0.5f * sin(phase.toDouble()).toFloat()
+                canvas.drawCircle(centerX, centerY, dp(7f), accentPaint)
+                controlPaint.color = Color.rgb(12, 13, 16)
+                canvas.drawCircle(centerX, centerY, dp(3f + pulse), controlPaint)
+                canvas.drawCircle(centerX + dp(13f), centerY, dp(2f), accentPaint)
+            }
+            else -> {
+                accentPaint.color = Color.WHITE
+                for (i in 0..3) {
+                    val bar = dp(4f + 9f * (0.5f + 0.5f * sin(phase + i * 0.85f)))
+                    canvas.drawRoundRect(
+                        centerX - dp(9f) + dp(i * 6f), centerY - bar / 2f,
+                        centerX - dp(6f) + dp(i * 6f), centerY + bar / 2f,
+                        dp(2f), dp(2f), accentPaint
+                    )
+                }
+            }
+        }
+
+        textPaint.color = Color.rgb(190, 195, 205)
+        textPaint.textSize = dp(9f)
+        canvas.drawText(fitText(activity.category, width - dp(68f), textPaint), dp(58f), dp(40f), textPaint)
+
         textPaint.color = Color.WHITE
-        textPaint.textSize = dp(10f)
-        canvas.drawText(fitText(activity.category, width - dp(40f), textPaint), dp(18f), dp(53f), textPaint)
+        textPaint.textSize = dp(15f)
+        canvas.drawText(fitText(activity.headline, width - dp(36f), textPaint), dp(18f), dp(76f), textPaint)
 
-        textPaint.textSize = dp(16f)
-        canvas.drawText(fitText(activity.headline, width - dp(36f), textPaint), dp(18f), dp(78f), textPaint)
-
-        secondaryPaint.textSize = dp(11f)
-        canvas.drawText(fitText(activity.detail, width - dp(36f), secondaryPaint), dp(18f), dp(101f), secondaryPaint)
+        secondaryPaint.textSize = dp(10.5f)
+        canvas.drawText(fitText(activity.detail, width - dp(36f), secondaryPaint), dp(18f), dp(98f), secondaryPaint)
 
         val status = activity.status.ifBlank { "进行中" }
-        controlPaint.color = Color.rgb(62, 68, 78)
+        controlPaint.color = Color.rgb(48, 52, 60)
         controlPaint.alpha = 255
         val pillWidth = (secondaryPaint.measureText(status) + dp(22f)).coerceIn(dp(62f), width - dp(36f))
-        val pill = RectF(dp(18f), dp(110f), dp(18f) + pillWidth, dp(128f))
+        val pill = RectF(dp(18f), dp(108f), dp(18f) + pillWidth, dp(126f))
         canvas.drawRoundRect(pill, dp(9f), dp(9f), controlPaint)
         secondaryPaint.color = Color.WHITE
         secondaryPaint.textSize = dp(9f)
-        canvas.drawText(fitText(status, pill.width() - dp(12f), secondaryPaint), pill.left + dp(10f), dp(122f), secondaryPaint)
+        canvas.drawText(fitText(status, pill.width() - dp(12f), secondaryPaint), pill.left + dp(10f), dp(120f), secondaryPaint)
         secondaryPaint.color = Color.rgb(190, 195, 205)
+        accentPaint.color = Color.WHITE
+        accentPaint.alpha = 255
     }
 
     private fun drawExpanded(canvas: Canvas) {
