@@ -9,6 +9,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** User-enabled fallback reader, restricted to the explicit app allowlist. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        // Re-publish a still-valid snapshot after Android reconnects the service.
+        LiveActivityStore.refresh()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: return
@@ -65,6 +71,12 @@ object LiveActivityStore {
 
     fun addListener(listener: () -> Unit) { listeners.addIfAbsent(listener) }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    /** Revalidate the cached activity and redraw attached island views after reconnect. */
+    fun refresh() {
+        snapshot()
+        notifyListeners()
+    }
 
     fun snapshot(): Snapshot? {
         val value = current ?: return null
