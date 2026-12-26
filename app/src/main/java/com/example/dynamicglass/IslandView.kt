@@ -1507,7 +1507,6 @@ class IslandView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                trackingNotificationShadeGesture = false
                 animateCapsulePress(false)
                 if (isSeekingMedia) {
                     updateMediaSeekPreview(event.x, dispatch = false)
