@@ -233,6 +233,7 @@ class IslandService : Service() {
             content.second,
             MediaBridge.hasActiveSession.toString(),
             MediaBridge.isPlaying.toString(),
+            MediaBridge.hasPausedSession.toString(),
             MediaBridge.canPlay.toString(),
             MediaBridge.canPause.toString(),
             MediaBridge.canSkipNext.toString(),
@@ -274,7 +275,7 @@ class IslandService : Service() {
                 val notice = NotificationStore.getCurrent()!!
                 notice.appName to listOf(notice.title, notice.text).filter { it.isNotBlank() }.joinToString(" · ")
             }
-            MediaBridge.hasActiveSession -> "媒体已暂停" to MediaBridge.title
+            MediaBridge.hasPausedSession -> "媒体已暂停" to MediaBridge.title
             BatteryStatusStore.snapshot() != null -> "电池状态" to ("电量 " + (BatteryStatusStore.snapshot()?.levelPercent ?: 0) + "%")
             else -> "DynamicGlass Pro 5.0 已运行" to "开启悬浮窗权限以显示自定义灵动岛；当前使用系统通知模式"
         }
@@ -426,13 +427,17 @@ class IslandService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val currentNotice = NotificationStore.getCurrent()
+        val hasMediaPresentation = IslandActivityScheduler.hasMediaPresentation(
+            isPlaying = MediaBridge.isPlaying,
+            hasPausedMedia = MediaBridge.hasPausedSession
+        )
         val canOpenSourceNotification = !isOverlayActive &&
             CallStateStore.state != CallStateStore.State.RINGING &&
             CallStateStore.state != CallStateStore.State.OFFHOOK &&
             TimerStore.state != TimerStore.State.RUNNING &&
             TimerStore.state != TimerStore.State.PAUSED &&
             LiveActivityStore.snapshot() == null &&
-            !MediaBridge.hasActiveSession
+            !hasMediaPresentation
         val sourceIntent = if (canOpenSourceNotification) currentNotice?.contentIntent else null
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else Notification.Builder(this)
@@ -441,11 +446,11 @@ class IslandService : Service() {
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(sourceIntent ?: openApp)
-            .setCategory(if (!isOverlayActive && MediaBridge.hasActiveSession) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
+            .setCategory(if (!isOverlayActive && hasMediaPresentation) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
 
-        if (!isOverlayActive && MediaBridge.hasActiveSession) {
+        if (!isOverlayActive && hasMediaPresentation) {
             MediaBridge.albumArt?.takeIf { !it.isRecycled }?.let { builder.setLargeIcon(it) }
             if (MediaBridge.artist.isNotBlank()) builder.setSubText(MediaBridge.artist)
             if (MediaBridge.canSkipPrev) builder.addAction(
