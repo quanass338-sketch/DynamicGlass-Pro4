@@ -14,7 +14,10 @@ object IslandActivityScheduler {
         val hasMediaSession = MediaBridge.hasActiveSession
         return resolvePrimaryActivity(
             hasCall = CallStateStore.state != CallStateStore.State.IDLE,
-            hasTimer = TimerStore.state != TimerStore.State.IDLE,
+            hasTimer = isTimerPriorityActive(
+                isRunning = TimerStore.state == TimerStore.State.RUNNING,
+                isPaused = TimerStore.state == TimerStore.State.PAUSED
+            ),
             hasOtp = notice?.otpCode != null,
             hasLiveActivity = LiveActivityStore.snapshot() != null,
             hasPlayingMedia = hasMediaSession && MediaBridge.isPlaying,
@@ -45,6 +48,10 @@ object IslandActivityScheduler {
         hasBattery -> Activity.BATTERY
         else -> Activity.IDLE
     }
+
+    /** Finished timers release the primary slot; running and paused timers remain visible. */
+    internal fun isTimerPriorityActive(isRunning: Boolean, isPaused: Boolean): Boolean =
+        isRunning || isPaused
 
     /** Whether a valid playing or paused session should own the fallback media presentation. */
     internal fun hasMediaPresentation(isPlaying: Boolean, hasPausedMedia: Boolean): Boolean =
