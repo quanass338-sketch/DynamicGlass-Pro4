@@ -260,6 +260,7 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.addListener(stateUpdateListener)
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
+        syncPrimaryActivityTransition()
         scheduleAnimationLoop()
     }
 
@@ -316,6 +317,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) return
         isPaused = false
         syncPlaybackStateTransition()
+        syncPrimaryActivityTransition()
         scheduleAnimationLoop()
         callStateListener()
         invalidate()
@@ -489,6 +491,7 @@ class IslandView(context: Context) : View(context) {
         if (nextActivity == observedPrimaryActivity) return
         val previousLabel = activityLabel(observedPrimaryActivity)
         observedPrimaryActivity = nextActivity
+        requestLayout()
         activityTransitionAnimator?.cancel()
         activityTransitionAnimator = null
         if (!isAttachedToWindow) {
