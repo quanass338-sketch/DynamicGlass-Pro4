@@ -50,6 +50,10 @@ object MediaBridge {
         private set
     @Volatile var hasActiveSession = false
         private set
+    /** A retained controller is not necessarily a live player: STOPPED/NONE must release island priority. */
+    val hasPausedSession: Boolean
+        get() = hasActiveSession && !isPlaying &&
+            playbackStateCode != PlaybackState.STATE_STOPPED && playbackStateCode != PlaybackState.STATE_NONE
     @Volatile var canPlay = false
         private set
     @Volatile var canPause = false
