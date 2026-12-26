@@ -108,7 +108,10 @@ object NotificationStore {
             items.add(0, sanitized)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
-            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+            // OTPs are time-sensitive: select a newly posted or updated code
+            // immediately, while ordinary notifications preserve the user's selection.
+            val preferredKey = if (sanitized.otpCode != null) sanitized.key else selectedKey
+            currentIndex = preferredKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             clampIndexLocked()
         }
