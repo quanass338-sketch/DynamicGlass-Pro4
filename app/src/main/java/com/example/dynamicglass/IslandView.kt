@@ -564,15 +564,19 @@ class IslandView(context: Context) : View(context) {
         val activity = IslandActivityScheduler.primaryActivity()
         val notice = NotificationStore.getCurrent()
         val battery = BatteryStatusStore.snapshot()
+        // Entry animation is tied to the visible activity category, not to
+        // rapidly changing payload text (ETA, track title, notification body).
+        // This prevents a live activity or media title refresh from restarting
+        // the capsule entrance animation on every update.
         val identity = when (activity) {
             IslandActivityScheduler.Activity.CALL -> "CALL:${CallStateStore.state}"
-            IslandActivityScheduler.Activity.OTP -> "OTP:${notice?.key}:${notice?.otpCode}"
+            IslandActivityScheduler.Activity.OTP -> "OTP"
             IslandActivityScheduler.Activity.BATTERY -> "BATTERY:${battery?.charging}"
-            IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE:${notice?.key}"
-            IslandActivityScheduler.Activity.PLAYING_MEDIA,
-            IslandActivityScheduler.Activity.PAUSED_MEDIA -> "MEDIA:${mediaTextIdentity()}"
-            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE:${LiveActivityFormatter.animationIdentity(LiveActivityStore.snapshot())}"
-            IslandActivityScheduler.Activity.TIMER -> "TIMER:${TimerStore.state}"
+            IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE"
+            IslandActivityScheduler.Activity.PLAYING_MEDIA -> "PLAYING_MEDIA"
+            IslandActivityScheduler.Activity.PAUSED_MEDIA -> "PAUSED_MEDIA"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE_ACTIVITY"
+            IslandActivityScheduler.Activity.TIMER -> "TIMER"
             IslandActivityScheduler.Activity.IDLE -> "IDLE"
         }
         if (identity == lastSpecialIdentity) return
