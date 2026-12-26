@@ -517,18 +517,21 @@ class IslandView(context: Context) : View(context) {
         val isLiveActivity = primaryActivity == IslandActivityScheduler.Activity.LIVE_ACTIVITY
         val isRingingCall = primaryActivity == IslandActivityScheduler.Activity.CALL &&
             CallStateStore.state == CallStateStore.State.RINGING
-        val entryProgress = if (primaryActivity == IslandActivityScheduler.Activity.OTP ||
-            primaryActivity == IslandActivityScheduler.Activity.NOTIFICATION ||
-            primaryActivity == IslandActivityScheduler.Activity.BATTERY) specialMotionProgress else 1f
-        val liveAlpha = if (isLiveActivity) (255f * liveActivityTransitionProgress).toInt().coerceIn(0, 255) else 255
+        // Every category change gets a compact entrance transition. Ringing calls
+        // keep their continuous pulse, while live activities retain their own
+        // payload-aware transition so ETA/text updates do not restart it.
+        val entryProgress = when {
+            isRingingCall -> 1f
+            isLiveActivity -> liveActivityTransitionProgress
+            else -> specialMotionProgress
+        }.coerceIn(0f, 1f)
         val originalTextAlpha = textPaint.alpha
-        textPaint.alpha = (liveAlpha * if (isRingingCall) 1f else entryProgress).toInt().coerceIn(0, 255)
-        val liveSave = if (isLiveActivity || entryProgress < 1f) canvas.save() else -1
-        if (isLiveActivity) canvas.translate(0f, dp((1f - liveActivityTransitionProgress) * 4f))
-        else if (entryProgress < 1f) canvas.translate(0f, dp((1f - entryProgress) * 5f))
+        textPaint.alpha = (255f * entryProgress).toInt().coerceIn(0, 255)
+        val liveSave = if (entryProgress < 1f) canvas.save() else -1
+        if (entryProgress < 1f) canvas.translate(0f, dp((1f - entryProgress) * 5f))
         if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline, textPaint)
         if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline, textPaint)
-        if (isLiveActivity || entryProgress < 1f) canvas.restoreToCount(liveSave)
+        if (entryProgress < 1f) canvas.restoreToCount(liveSave)
         textPaint.alpha = originalTextAlpha
 
         if (hasMedia || notice != null) {
@@ -612,7 +615,8 @@ class IslandView(context: Context) : View(context) {
         val scale = when (activity) {
             IslandActivityScheduler.Activity.OTP -> 0.78f + 0.22f * progress
             IslandActivityScheduler.Activity.BATTERY -> 0.92f + 0.08f * progress
-            else -> 1f
+            IslandActivityScheduler.Activity.CALL -> 1f
+            else -> 0.88f + 0.12f * progress
         }
         val save = canvas.save()
         canvas.scale(scale, scale, x, centerY)
