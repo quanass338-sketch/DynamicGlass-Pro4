@@ -1,6 +1,7 @@
 package com.example.dynamicglass
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.graphics.PixelFormat
@@ -13,7 +14,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CopyOnWriteArraySet
 
-/** User-enabled fallback reader, restricted to the explicit app allowlist. */
+/** User-enabled activity reader and accessibility-overlay host. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -86,7 +87,7 @@ object AccessibilityIslandWindow {
     @Synchronized
     fun register(service: DynamicGlassAccessibilityService) {
         owner = service
-        windowManager = service.getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }
 
     @Synchronized
@@ -95,7 +96,7 @@ object AccessibilityIslandWindow {
         detach()
         val wm = service.getSystemService(WINDOW_SERVICE) as WindowManager
         val island = IslandView(service)
-        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -141,7 +142,7 @@ object AccessibilityIslandWindow {
     }
 
     @Synchronized
-    fun detach() {
+    fun removeWindow() {
         val island = view
         if (island != null) {
             island.pauseAnimation()
@@ -149,6 +150,11 @@ object AccessibilityIslandWindow {
         }
         view = null
         params = null
+    }
+
+    @Synchronized
+    fun detach() {
+        removeWindow()
         windowManager = null
         owner = null
     }
