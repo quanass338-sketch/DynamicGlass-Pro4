@@ -38,6 +38,21 @@ class LiveActivityParserTest {
         assertEquals("订单已完成", result.headline)
         assertEquals("茶颜悦色", result.detail)
     }
+    @Test fun rideDriverDetailOmitsFieldLabelAndKeepsEta() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "预计 5 分钟到达 · 司机:李师傅 · 粤B12345"
+        )
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
+        assertEquals("李师傅 · 粤B12345", result.detail)
+    }
+
+    @Test fun deliveryEtaAndMerchantAreSeparated() {
+        val result = LiveActivityParser.parse("外卖", "预计 20 分钟送达 · 茶颜悦色")
+        assertTrue(result.headline.contains("预计 20 分钟送达"))
+        assertEquals("茶颜悦色", result.detail)
+    }
+
 
     @Test fun musicFallbackIsStableForSparseLabels() {
         val result = LiveActivityParser.parse("音乐", "播放 · 暂停")
