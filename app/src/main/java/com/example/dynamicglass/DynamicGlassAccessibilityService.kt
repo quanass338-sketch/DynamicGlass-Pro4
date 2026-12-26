@@ -3,12 +3,32 @@ package com.example.dynamicglass
 import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
+import android.graphics.PixelFormat
+import android.os.Build
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** User-enabled fallback reader, restricted to the explicit app allowlist. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        if (IslandService.isRunning) attachIslandWindow()
+    }
+
+    private fun attachIslandWindow() {
+        try {
+            AccessibilityIslandWindow.attach(this)
+            IslandService.onAccessibilityWindowAttached(AccessibilityIslandWindow.view)
+        } catch (error: Exception) {
+            Log.e("DynamicGlass-A11y", "Unable to attach accessibility island window", error)
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: return
@@ -44,8 +64,80 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onInterrupt() { LiveActivityStore.clear() }
 
     override fun onDestroy() {
+        AccessibilityIslandWindow.detach()
         LiveActivityStore.clear()
         super.onDestroy()
+    }
+}
+
+/**
+ * Hosts the island as an accessibility overlay. This window type is granted
+ * by the user's enabled AccessibilityService and does not require
+ * SYSTEM_ALERT_WINDOW. All window creation happens with the service token.
+ */
+object AccessibilityIslandWindow {
+    @Volatile var view: IslandView? = null
+        private set
+    private var windowManager: WindowManager? = null
+    private var owner: DynamicGlassAccessibilityService? = null
+    private var params: WindowManager.LayoutParams? = null
+
+    @Synchronized
+    fun attach(service: DynamicGlassAccessibilityService) {
+        if (view != null && owner === service) return
+        detach()
+        val wm = service.getSystemService(WINDOW_SERVICE) as WindowManager
+        val island = IslandView(service)
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean("bottom_position", false)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            setTitle("DynamicGlass Pro 5.0 Accessibility Island")
+            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        wm.addView(island, lp)
+        owner = service
+        windowManager = wm
+        params = lp
+        view = island
+    }
+
+    @Synchronized
+    fun updatePosition() {
+        val service = owner ?: return
+        val wm = windowManager ?: return
+        val lp = params ?: return
+        val island = view ?: return
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean("bottom_position", false)
+        lp.gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+        lp.y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+        runCatching { wm.updateViewLayout(island, lp) }
+    }
+
+    @Synchronized
+    fun detach() {
+        val island = view
+        if (island != null) {
+            island.pauseAnimation()
+            runCatching { windowManager?.removeView(island) }
+        }
+        view = null
+        params = null
+        windowManager = null
+        owner = null
     }
 }
 
