@@ -486,7 +486,7 @@ class IslandView(context: Context) : View(context) {
             duration = 240L
             interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
             addUpdateListener { animator ->
-                if (activityTransitionAnimator === this) {
+                if (activityTransitionAnimator === this@apply) {
                     activityTransitionProgress = animator.animatedValue as Float
                     invalidate()
                 }
