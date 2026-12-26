@@ -1,0 +1,77 @@
+package com.example.dynamicglass
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LiveActivityParserTest {
+    @Test fun parsesNavigationTurnAndDistance() {
+        val result = LiveActivityParser.parse("打车 / 导航", "前方 300 米左转 · 距离目的地 1.2 公里")
+        assertTrue(result.headline.contains("左转"))
+        assertTrue(result.detail.contains("300 米") || result.detail.contains("1.2 公里"))
+    }
+
+    @Test fun recognizesDistanceOnlyNavigation() {
+        val result = LiveActivityParser.parse("打车 / 导航", "剩余 850 米 · 目的地")
+        assertTrue(result.headline.contains("剩余 850 米"))
+        assertTrue(result.detail.contains("目的地"))
+    }
+
+    @Test fun extractsDeliveryStatusWithoutTreatingStatusAsMerchant() {
+        val result = LiveActivityParser.parse("外卖", "骑手正在配送 · 蜜雪冰城")
+        assertTrue(result.headline.contains("骑手"))
+        assertEquals("蜜雪冰城", result.detail)
+    }
+
+    @Test fun parsesRideStatusDriverAndPlate() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "司机正在赶来 · 司机：张师傅 · 湘A12345"
+        )
+        assertTrue(result.headline.contains("司机正在赶来"))
+        assertTrue(result.detail.contains("张师傅"))
+        assertTrue(result.detail.contains("湘A12345"))
+    }
+
+    @Test fun deliveryCompletionKeepsMerchantAsDetail() {
+        val result = LiveActivityParser.parse("外卖", "订单已完成 · 茶颜悦色")
+        assertEquals("订单已完成", result.headline)
+        assertEquals("茶颜悦色", result.detail)
+    }
+    @Test fun rideDriverDetailOmitsFieldLabelAndKeepsEta() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "预计 5 分钟到达 · 司机:李师傅 · 粤B12345"
+        )
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
+        assertEquals("李师傅 · 粤B12345", result.detail)
+    }
+
+    @Test fun deliveryEtaAndMerchantAreSeparated() {
+        val result = LiveActivityParser.parse("外卖", "预计 20 分钟送达 · 茶颜悦色")
+        assertTrue(result.headline.contains("预计 20 分钟送达"))
+        assertEquals("茶颜悦色", result.detail)
+    }
+
+    @Test fun rideDriverAndPlateAreSeparatedWhenTheyShareOneToken() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "司机：李师傅（粤B12345） · 预计 5 分钟到达"
+        )
+        assertEquals("李师傅 · 粤B12345", result.detail)
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
+    }
+
+    @Test fun rideStatusTextIsNotMistakenForDriverName() {
+        val result = LiveActivityParser.parse("打车", "司机正在赶来 · 预计 5 分钟到达")
+        assertEquals("行程状态更新", result.detail)
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
+    }
+
+
+    @Test fun musicFallbackIsStableForSparseLabels() {
+        val result = LiveActivityParser.parse("音乐", "播放 · 暂停")
+        assertEquals("正在播放", result.headline)
+        assertEquals("音乐播放中", result.detail)
+    }
+}

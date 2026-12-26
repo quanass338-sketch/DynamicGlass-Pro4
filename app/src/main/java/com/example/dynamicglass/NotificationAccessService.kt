@@ -1,115 +1,258 @@
 package com.example.dynamicglass
 
+import android.app.Notification
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.content.ComponentName
 import android.content.Context
-import android.media.session.MediaController
+import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 
-/**
- * Optional notification access bridge.
- * Android shows the system permission screen; the app never grants this permission itself.
- */
 class NotificationAccessService : NotificationListenerService() {
+    private val lifecycleLock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var mediaEmptyClearGeneration = 0L
+
+    @Volatile
+    private var listenerConnected = false
+
+    // Invalidates asynchronous reads that began during an earlier listener lifecycle.
+    private var lifecycleGeneration = 0L
+
+    // Revision gate prevents an active-notification snapshot from overwriting live events.
+    private val notificationSnapshotGate = NotificationSnapshotGate()
+    private val mediaRefreshGate = MediaRefreshGate()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        synchronized(lifecycleLock) {
+            lifecycleGeneration++
+            listenerConnected = true
+            NotificationStore.isPermissionGranted = true
+        }
         refreshMediaController()
-        updateFromActiveNotifications()
+        syncActiveNotifications()
+    }
+
+    override fun onListenerDisconnected() {
+        synchronized(lifecycleLock) {
+            lifecycleGeneration++
+            listenerConnected = false
+            NotificationStore.isPermissionGranted = false
+            NotificationStore.clearAll()
+            MediaBridge.attach(null)
+        }
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        updateNotification(sbn)
+        if (shouldIgnoreNotification(sbn)) return
+        val requestGeneration = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            notificationSnapshotGate.onNotificationPosted()
+            lifecycleGeneration
+        }
+        val item = processNotification(sbn)
+        if (item != null) {
+            synchronized(lifecycleLock) {
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    NotificationStore.addOrUpdate(item)
+                }
+            }
+        }
         refreshMediaController()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        updateFromActiveNotifications()
+        synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            notificationSnapshotGate.onNotificationRemoved()
+            NotificationStore.removeByKey(sbn.key)
+        }
+        refreshMediaController()
+    }
+
+    override fun onDestroy() {
+        synchronized(lifecycleLock) {
+            lifecycleGeneration++
+            listenerConnected = false
+            NotificationStore.isPermissionGranted = false
+            NotificationStore.clearAll()
+            MediaBridge.attach(null)
+        }
+        super.onDestroy()
     }
 
     private fun refreshMediaController() {
+        val requestState = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            lifecycleGeneration to mediaRefreshGate.beginRefresh()
+        }
         try {
-            val sessions = getActiveSessions(
+            val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val activeList = sessions.getActiveSessions(
                 ComponentName(this, NotificationAccessService::class.java)
             )
-            val active = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-                ?: sessions.firstOrNull()
-            MediaBridge.controller = active
-            active?.metadata?.let { metadata ->
-                val title = metadata.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-                val artist = metadata.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-                val duration = metadata.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)
-                val art = metadata.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
-                    ?: metadata.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
-                saveMedia(title.ifBlank { "正在播放" }, artist, duration)
-                MediaBridge.albumArt = art
+            val active = activeList.firstOrNull {
+                it.playbackState?.state == PlaybackState.STATE_PLAYING
+            } ?: activeList.firstOrNull()
+            synchronized(lifecycleLock) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    mediaRefreshGate.isCurrent(requestState.second)
+                ) {
+                    if (active != null) {
+                        // A non-empty snapshot supersedes any pending empty-session cleanup.
+                        mediaEmptyClearGeneration++
+                        MediaBridge.attach(active)
+                    } else {
+                        // MediaSessionManager can briefly return an empty snapshot while a
+                        // player is transitioning/re-publishing its session. Do not make the
+                        // island disappear on that transient read; confirm emptiness first.
+                        val clearGeneration = ++mediaEmptyClearGeneration
+                        val lifecycle = requestState.first
+                        mainHandler.postDelayed({
+                            synchronized(lifecycleLock) {
+                                if (listenerConnected &&
+                                    lifecycleGeneration == lifecycle &&
+                                    mediaEmptyClearGeneration == clearGeneration
+                                ) {
+                                    MediaBridge.attach(null)
+                                }
+                            }
+                        }, EMPTY_MEDIA_SESSION_GRACE_MS)
+                    }
+                }
             }
         } catch (e: SecurityException) {
-            Log.w("DynamicGlass", "Notification access is not enabled", e)
+            synchronized(lifecycleLock) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    mediaRefreshGate.isCurrent(requestState.second)
+                ) {
+                    NotificationStore.isPermissionGranted = false
+                    MediaBridge.attach(null)
+                }
+            }
+            Log.w(TAG, "Notification access not granted", e)
         } catch (e: Exception) {
-            Log.w("DynamicGlass", "Unable to read active media sessions", e)
+            Log.w(TAG, "Unable to read media sessions", e)
         }
     }
 
-    private fun updateNotification(sbn: StatusBarNotification) {
-        val n = sbn.notification
-        val title = n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val body = n.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
-        if (title.isNotBlank() || body.isNotBlank()) {
-            val isCall = n.category == android.app.Notification.CATEGORY_CALL ||
-                n.extras.getBoolean(android.app.Notification.EXTRA_ONGOING, false) &&
-                (title.contains("call", ignoreCase = true) ||
-                 title.contains("通话") || body.contains("来电"))
-            getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_NOTICE_TITLE, title)
-                .putString(KEY_NOTICE_TEXT, body)
-                .putBoolean(KEY_CALL_ACTIVE, isCall)
-                .apply()
+    private fun syncActiveNotifications() {
+        val requestState = synchronized(lifecycleLock) {
+            if (!listenerConnected) return
+            notificationSnapshotGate.beginSnapshot(lifecycleGeneration)
         }
-    }
-
-    private fun updateFromActiveNotifications() {
         try {
-            activeNotifications?.lastOrNull()?.let { updateNotification(it) }
-        } catch (_: Exception) {}
+            val list = activeNotifications
+                ?.filterNot(::shouldIgnoreNotification)
+                ?.mapNotNull { processNotification(it) }
+                ?.sortedByDescending { it.timestamp }
+                .orEmpty()
+            synchronized(lifecycleLock) {
+                if (notificationSnapshotGate.canApply(
+                        token = requestState,
+                        currentLifecycleGeneration = lifecycleGeneration,
+                        listenerConnected = listenerConnected
+                    )
+                ) {
+                    NotificationStore.replaceAll(list)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to synchronize active notifications", e)
+        }
     }
 
-    private fun saveMedia(title: String, artist: String, duration: Long) {
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_MEDIA_TITLE, title)
-            .putString(KEY_MEDIA_ARTIST, artist)
-            .putLong(KEY_MEDIA_DURATION, duration)
-            .apply()
+    /**
+     * Avoid feeding Android/One UI's own overlay-permission status notification
+     * back into the island. Unrelated system notifications remain available.
+     */
+    private fun shouldIgnoreNotification(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName == packageName) return true
+        val systemPackages = setOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.permissioncontroller",
+            "com.samsung.android.permissioncontroller"
+        )
+        if (sbn.packageName !in systemPackages) return false
+        val extras = sbn.notification?.extras ?: return false
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val content = (title + " " + text).lowercase()
+        val overlayIndicators = listOf(
+            "显示在其他应用上层",
+            "显示在其他应用上方",
+            "正在其他应用上层显示",
+            "显示在顶部",
+            "draw over other apps",
+            "display over other apps",
+            "appear on top",
+            "appearing on top"
+        )
+        return overlayIndicators.any(content::contains)
+    }
+
+    private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
+        val notification = sbn.notification ?: return null
+        val extras = notification.extras ?: return null
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (title.isBlank() && text.isBlank()) return null
+        val appName = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        } catch (_: Exception) { sbn.packageName }
+        val isCall = notification.category == Notification.CATEGORY_CALL && sbn.isOngoing
+        // Keep ordinary actions and text-reply actions, but never expose data-only inputs.
+        val actions = notification.actions.orEmpty().mapNotNull { action ->
+            val label = action.title?.toString()?.trim().orEmpty()
+            val pendingIntent = action.actionIntent ?: return@mapNotNull null
+            if (label.isBlank()) return@mapNotNull null
+            val remoteInputs = action.remoteInputs.orEmpty()
+                .filter { it.allowFreeFormInput || !it.choices.isNullOrEmpty() }
+            val requiresReply = remoteInputs.isNotEmpty()
+            NoticeAction(
+                label = if (requiresReply) "回复" else label.take(12),
+                pendingIntent = pendingIntent,
+                requiresReply = requiresReply,
+                remoteInputs = remoteInputs
+            )
+        }.take(2)
+        val appIcon = try {
+            notification.smallIcon?.loadDrawable(this)?.let { drawable ->
+                val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                val iconCanvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, 48, 48)
+                drawable.draw(iconCanvas)
+                bitmap
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return NoticeItem(
+            key = sbn.key,
+            appName = appName,
+            title = title.ifBlank { appName },
+            text = text,
+            isCall = isCall,
+            timestamp = sbn.postTime,
+            actions = actions,
+            appIcon = appIcon,
+            packageName = sbn.packageName,
+            contentIntent = notification.contentIntent
+        )
     }
 
     companion object {
-        const val PREFS = "dynamic_glass_state"
-        const val KEY_MEDIA_TITLE = "media_title"
-        const val KEY_MEDIA_ARTIST = "media_artist"
-        const val KEY_NOTICE_TITLE = "notice_title"
-        const val KEY_NOTICE_TEXT = "notice_text"
-        const val KEY_CALL_ACTIVE = "call_active"
-        const val KEY_MEDIA_DURATION = "media_duration"
-    }
-}
-
-object MediaBridge {
-    @Volatile var controller: MediaController? = null
-    @Volatile var albumArt: android.graphics.Bitmap? = null
-
-    fun togglePlayback() {
-        val c = controller ?: return
-        val state = c.playbackState?.state
-        if (state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
-        else c.transportControls.play()
-    }
-
-    fun seekBy(deltaMs: Long) {
-        val c = controller ?: return
-        val current = c.playbackState?.position ?: 0L
-        val duration = c.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: Long.MAX_VALUE
-        c.transportControls.seekTo((current + deltaMs).coerceIn(0L, duration.coerceAtLeast(0L)))
+        private const val TAG = "DynamicGlass-Listener"
+        private const val EMPTY_MEDIA_SESSION_GRACE_MS = 2_500L
     }
 }

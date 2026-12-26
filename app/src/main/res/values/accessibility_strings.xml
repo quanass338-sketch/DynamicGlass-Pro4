@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_activity_reader_description">仅在用户勾选的音乐、外卖、打车和导航应用中读取活动状态；跳过密码和可编辑输入框，内容仅保存在内存中。</string>
+</resources>

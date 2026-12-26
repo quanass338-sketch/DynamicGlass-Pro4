@@ -1,0 +1,299 @@
+package com.example.dynamicglass
+
+import android.app.PendingIntent
+import android.graphics.Bitmap
+import android.app.RemoteInput
+import android.os.Handler
+import android.os.Looper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+
+data class NoticeAction(
+    val label: String,
+    val pendingIntent: PendingIntent,
+    val requiresReply: Boolean = false,
+    val remoteInputs: List<RemoteInput> = emptyList()
+)
+
+data class NoticeItem(
+    val key: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val isCall: Boolean,
+    val timestamp: Long,
+    val otpCode: String? = OtpDetector.extract("$title $text"),
+    val actions: List<NoticeAction> = emptyList(),
+    val appIcon: Bitmap? = null,
+    val packageName: String = "",
+    val contentIntent: PendingIntent? = null
+) {
+    fun formattedTime(): String {
+        return try {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+        } catch (_: Exception) {
+            ""
+        }
+    }
+}
+
+data class NoticeQueueSnapshot(
+    val current: NoticeItem?,
+    val currentIndex: Int,
+    val totalCount: Int,
+    val groupPosition: Int,
+    val groupSize: Int
+)
+
+object NotificationStore {
+    private const val MAX_NOTICES = 15
+    private val lock = Any()
+    private val items = mutableListOf<NoticeItem>()
+    private var recentlyDismissed: NoticeItem? = null
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    var currentIndex: Int = 0
+        private set
+
+    @Volatile
+    var isPermissionGranted: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyListeners()
+            }
+        }
+
+    fun addListener(listener: () -> Unit) {
+        if (!listeners.contains(listener)) listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        mainHandler.post {
+            listeners.forEach { listener ->
+                try {
+                    listener()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun sanitize(item: NoticeItem): NoticeItem? {
+        val safeKey = item.key.trim()
+        if (safeKey.isEmpty()) return null
+        val safeTitle = item.title.replace("\n", " ").replace("\r", " ").trim().take(120)
+        val safeText = item.text.replace("\n", " ").replace("\r", " ").trim().take(240)
+        val safeApp = item.appName.replace("\n", " ").replace("\r", " ").trim().take(40)
+        return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract("$safeTitle $safeText"), actions = item.actions.take(2))
+    }
+
+    fun addOrUpdate(item: NoticeItem) {
+        val sanitized = sanitize(item) ?: return
+        synchronized(lock) {
+            val selectedKey = items.getOrNull(currentIndex)?.key
+
+            // A newly posted update makes an older undo snapshot for this key stale.
+            if (recentlyDismissed?.key == sanitized.key) recentlyDismissed = null
+
+            items.removeAll { it.key == sanitized.key }
+            items.add(0, sanitized)
+            sortGroupedLocked()
+            while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
+            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: 0
+            clampIndexLocked()
+        }
+        notifyListeners()
+    }
+
+    /** Hides a notice from the island only; the system notification remains untouched. */
+    fun dismissCurrent(): Boolean {
+        val removed = synchronized(lock) {
+            if (items.isEmpty()) return@synchronized null
+            val index = currentIndex.coerceIn(0, items.lastIndex)
+            val item = items.removeAt(index)
+            recentlyDismissed = item
+            clampIndexLocked()
+            item
+        }
+        if (removed != null) notifyListeners()
+        return removed != null
+    }
+
+    fun undoDismiss(): Boolean {
+        val restored = synchronized(lock) {
+            val item = recentlyDismissed ?: return@synchronized false
+            val selectedKey = items.getOrNull(currentIndex)?.key
+            val previousIndex = currentIndex
+
+            recentlyDismissed = null
+            items.removeAll { it.key == item.key }
+            items.add(item)
+            sortGroupedLocked()
+            while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
+
+            // Undo should restore the hidden item without stealing focus from
+            // a different notification the user is currently viewing.
+            val selectedIndex = selectedKey?.let { key ->
+                items.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+            }
+            val restoredIndex = items.indexOfFirst { it.key == item.key }.takeIf { it >= 0 }
+            currentIndex = selectedIndex ?: restoredIndex ?: previousIndex
+            clampIndexLocked()
+            true
+        }
+        if (restored) notifyListeners()
+        return restored
+    }
+
+    fun hasUndo(): Boolean = synchronized(lock) { recentlyDismissed != null }
+
+    fun removeByKey(key: String) {
+        val safeKey = key.trim()
+        if (safeKey.isEmpty()) return
+        val changed = synchronized(lock) {
+            val selectedKey = items.getOrNull(currentIndex)?.key
+            val previousIndex = currentIndex
+            val removedFromQueue = items.removeAll { it.key == safeKey }
+            val clearedUndo = recentlyDismissed?.key == safeKey
+
+            if (clearedUndo) recentlyDismissed = null
+
+            if (removedFromQueue) {
+                // Preserve the selected notification by identity when another item is removed.
+                currentIndex = selectedKey?.let { selected ->
+                    items.indexOfFirst { it.key == selected }.takeIf { it >= 0 }
+                } ?: previousIndex
+                clampIndexLocked()
+            }
+
+            removedFromQueue || clearedUndo
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun clearAll() {
+        val changed = synchronized(lock) {
+            val hadState = items.isNotEmpty() || recentlyDismissed != null
+
+            items.clear()
+            recentlyDismissed = null
+            currentIndex = 0
+
+            hadState
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun getAll(): List<NoticeItem> = synchronized(lock) { items.toList() }
+    fun getCount(): Int = synchronized(lock) { items.size }
+
+    fun currentAppGroupPosition(): Pair<Int, Int> = synchronized(lock) {
+        val current = items.getOrNull(currentIndex) ?: return@synchronized 0 to 0
+        val group = items.filter { groupKey(it) == groupKey(current) }
+        val position = group.indexOfFirst { it.key == current.key } + 1
+        position.coerceAtLeast(1) to group.size
+    }
+
+    fun getCurrent(): NoticeItem? = synchronized(lock) {
+        if (items.isEmpty()) return null
+        clampIndexLocked()
+        items.getOrNull(currentIndex)
+    }
+
+    fun next() {
+        val changed = synchronized(lock) {
+            if (items.size > 1) {
+                currentIndex = (currentIndex + 1) % items.size
+                true
+            } else false
+        }
+        if (changed) notifyListeners()
+    }
+
+    fun prev() {
+        val changed = synchronized(lock) {
+            if (items.size > 1) {
+                currentIndex = if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
+                true
+            } else false
+        }
+        if (changed) notifyListeners()
+    }
+
+    /**
+     * Moves the selection and returns the outgoing/incoming items under one lock.
+     * This prevents a concurrent notification update from splitting a transition
+     * across two different queue states.
+     */
+    fun moveSelection(forward: Boolean): Pair<NoticeItem?, NoticeItem?> {
+        val result = synchronized(lock) {
+            val outgoing = items.getOrNull(currentIndex)
+            if (items.size > 1) {
+                currentIndex = if (forward) {
+                    (currentIndex + 1) % items.size
+                } else {
+                    if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
+                }
+            }
+            outgoing to items.getOrNull(currentIndex)
+        }
+        if (result.first?.key != result.second?.key) notifyListeners()
+        return result
+    }
+
+    /** Returns all queue fields used by one rendered notification row from one state. */
+    fun queueSnapshot(): NoticeQueueSnapshot = synchronized(lock) {
+        clampIndexLocked()
+        val current = items.getOrNull(currentIndex)
+        if (current == null) {
+            NoticeQueueSnapshot(null, 0, 0, 0, 0)
+        } else {
+            val group = items.filter { groupKey(it) == groupKey(current) }
+            val position = group.indexOfFirst { it.key == current.key } + 1
+            NoticeQueueSnapshot(current, currentIndex, items.size, position.coerceAtLeast(1), group.size)
+        }
+    }
+
+    fun replaceAll(newItems: List<NoticeItem>) {
+        val cleaned = newItems.mapNotNull { sanitize(it) }
+            .distinctBy { it.key }
+            .sortedByDescending { it.timestamp }
+            .take(MAX_NOTICES)
+        synchronized(lock) {
+            val selectedKey = items.getOrNull(currentIndex)?.key
+            recentlyDismissed = null
+            items.clear()
+            items.addAll(cleaned)
+            sortGroupedLocked()
+            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: 0
+            clampIndexLocked()
+        }
+        notifyListeners()
+    }
+
+    private fun groupKey(item: NoticeItem): String =
+        item.packageName.ifBlank { item.appName }.ifBlank { item.key }
+
+    private fun sortGroupedLocked() {
+        val groups = items.groupBy { groupKey(it) }
+            .values
+            .sortedByDescending { group -> group.maxOfOrNull { it.timestamp } ?: 0L }
+        items.clear()
+        groups.forEach { group -> items.addAll(group.sortedByDescending { it.timestamp }) }
+    }
+
+    private fun clampIndexLocked() {
+        currentIndex = if (items.isEmpty()) 0 else currentIndex.coerceIn(0, items.lastIndex)
+    }
+}

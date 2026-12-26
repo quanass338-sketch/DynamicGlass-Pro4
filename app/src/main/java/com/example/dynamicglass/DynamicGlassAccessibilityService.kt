@@ -1,0 +1,226 @@
+package com.example.dynamicglass
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.graphics.PixelFormat
+import android.os.Build
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.CopyOnWriteArraySet
+
+/** User-enabled activity reader and accessibility-overlay host. */
+class DynamicGlassAccessibilityService : AccessibilityService() {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        AccessibilityIslandWindow.register(this)
+        if (IslandService.isRunning) attachIslandWindow()
+    }
+
+    private fun attachIslandWindow() {
+        try {
+            AccessibilityIslandWindow.attach(this)
+            IslandService.onAccessibilityWindowAttached(AccessibilityIslandWindow.view)
+        } catch (error: Exception) {
+            Log.e("DynamicGlass-A11y", "Unable to attach accessibility island window", error)
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event ?: return
+        val packageName = event.packageName?.toString() ?: return
+        if (!ActivityAppAllowlist.isAllowed(this, packageName)) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return
+
+        val category = ActivityAppAllowlist.apps.firstOrNull { it.packageName == packageName }?.categoryLabel ?: return
+        val parts = LinkedHashSet<String>()
+        event.text.forEach { value -> value?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(parts::add) }
+        if (event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            rootInActiveWindow?.let { root ->
+                try { collectVisibleLabels(root, parts, 0) } finally { root.recycle() }
+            }
+        }
+        val summary = parts.joinToString(" · ").take(320)
+        if (summary.isNotBlank()) LiveActivityStore.update(packageName, category, summary)
+    }
+
+    private fun collectVisibleLabels(node: AccessibilityNodeInfo, output: MutableSet<String>, depth: Int) {
+        if (depth > 8 || output.size >= 24 || node.isPassword || node.isEditable) return
+        if (node.className?.toString()?.contains("EditText", ignoreCase = true) == true) return
+        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
+        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
+        for (index in 0 until minOf(node.childCount, 20)) {
+            val child = node.getChild(index) ?: continue
+            try { collectVisibleLabels(child, output, depth + 1) } finally { child.recycle() }
+            if (output.size >= 24) break
+        }
+    }
+
+    /** Opens the system notification shade in response to a deliberate top-edge swipe. */
+    fun expandNotificationShade(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    override fun onInterrupt() { LiveActivityStore.clear() }
+
+    override fun onDestroy() {
+        AccessibilityIslandWindow.detach()
+        IslandService.stopForAccessibilityUnavailable()
+        LiveActivityStore.clear()
+        super.onDestroy()
+    }
+}
+
+/**
+ * Hosts the island as an accessibility overlay. This window type is granted
+ * by the user's enabled AccessibilityService and does not require
+ * SYSTEM_ALERT_WINDOW. All window creation happens with the service token.
+ */
+object AccessibilityIslandWindow {
+    @Volatile var view: IslandView? = null
+        private set
+    private var windowManager: WindowManager? = null
+    private var owner: DynamicGlassAccessibilityService? = null
+    private var params: WindowManager.LayoutParams? = null
+
+    @Synchronized
+    fun register(service: DynamicGlassAccessibilityService) {
+        owner = service
+        windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    @Synchronized
+    fun attach(service: DynamicGlassAccessibilityService) {
+        if (view != null && owner === service && view?.isAttachedToWindow == true) return
+        detach()
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val island = IslandView(service)
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("bottom_position", false)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            setTitle("DynamicGlass Pro 5.0 Accessibility Island")
+            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        wm.addView(island, lp)
+        owner = service
+        windowManager = wm
+        params = lp
+        view = island
+    }
+
+    @Synchronized
+    fun ensureAttached() {
+        val service = owner ?: return
+        if (view?.isAttachedToWindow != true) {
+            // The system may detach accessibility overlays across display sleep.
+            // Drop the stale reference and recreate the window with the live service token.
+            view = null
+            params = null
+            attach(service)
+        }
+    }
+
+    @Synchronized
+    fun updatePosition() {
+        val service = owner ?: return
+        val wm = windowManager ?: return
+        val lp = params ?: return
+        val island = view ?: return
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("bottom_position", false)
+        lp.gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+        lp.y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+        runCatching { wm.updateViewLayout(island, lp) }
+    }
+
+    /** Forward the top-edge swipe to Android's native notification shade action. */
+    fun expandNotificationShade(): Boolean = owner?.expandNotificationShade() ?: false
+
+    @Synchronized
+    fun removeWindow() {
+        val island = view
+        if (island != null) {
+            island.pauseAnimation()
+            runCatching { windowManager?.removeView(island) }
+        }
+        view = null
+        params = null
+    }
+
+    @Synchronized
+    fun detach() {
+        removeWindow()
+        windowManager = null
+        owner = null
+    }
+}
+
+object LiveActivityStore {
+    data class Snapshot(val packageName: String, val category: String, val text: String, val headline: String, val detail: String, val status: String, val updatedAt: Long)
+    private const val MAX_AGE_MS = 20_000L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
+    @Volatile private var current: Snapshot? = null
+    private val expiryRunnable = object : Runnable {
+        override fun run() {
+            val value = current ?: return
+            val remaining = MAX_AGE_MS - (System.currentTimeMillis() - value.updatedAt)
+            if (remaining <= 0L) {
+                current = null
+                notifyListeners()
+            } else {
+                mainHandler.postDelayed(this, remaining + 25L)
+            }
+        }
+    }
+
+    fun snapshot(): Snapshot? {
+        val value = current ?: return null
+        return value.takeIf { System.currentTimeMillis() - it.updatedAt <= MAX_AGE_MS }
+    }
+
+    fun addListener(listener: () -> Unit) { listeners.add(listener) }
+    fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    fun update(packageName: String, category: String, text: String) {
+        val normalized = text.trim().take(320)
+        if (normalized.isBlank()) return
+        val content = LiveActivityParser.parse(category, normalized)
+        val previous = current
+        if (previous?.packageName == packageName && previous.text == normalized &&
+            System.currentTimeMillis() - previous.updatedAt < 1_000L) return
+        current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, System.currentTimeMillis())
+        mainHandler.removeCallbacks(expiryRunnable)
+        mainHandler.postDelayed(expiryRunnable, MAX_AGE_MS + 25L)
+        notifyListeners()
+    }
+
+    fun clear() {
+        mainHandler.removeCallbacks(expiryRunnable)
+        if (current == null) return
+        current = null
+        notifyListeners()
+    }
+
+    private fun notifyListeners() {
+        mainHandler.post { listeners.forEach { listener -> runCatching { listener() } } }
+    }
+}

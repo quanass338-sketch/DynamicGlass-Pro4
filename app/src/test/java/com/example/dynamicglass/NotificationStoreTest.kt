@@ -1,0 +1,285 @@
+package com.example.dynamicglass
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class NotificationStoreTest {
+
+    @Before
+    fun setUp() {
+        NotificationStore.replaceAll(emptyList())
+    }
+
+    @After
+    fun tearDown() {
+        NotificationStore.replaceAll(emptyList())
+    }
+
+    @Test
+    fun addOrUpdate_replacesSameKeyAndKeepsSelectedNotification() {
+        val first = notice("first", timestamp = 300L)
+        val selected = notice("selected", timestamp = 200L)
+        NotificationStore.replaceAll(listOf(first, selected))
+        NotificationStore.next()
+
+        NotificationStore.addOrUpdate(notice("first", title = "Updated", timestamp = 400L))
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Updated", NotificationStore.getAll().first { it.key == "first" }.title)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun addOrUpdate_enforcesQueueLimit() {
+        NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
+
+        assertEquals(15, NotificationStore.getCount())
+        assertFalse(NotificationStore.getAll().any { it.key == "notice-1" })
+        assertTrue(NotificationStore.getAll().any { it.key == "notice-20" })
+    }
+
+    @Test
+    fun undoDismiss_restoresHiddenNoticeWithoutStealingSelection() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("second", timestamp = 200L),
+                notice("third", timestamp = 100L)
+            )
+        )
+
+        assertTrue(NotificationStore.dismissCurrent())
+        assertEquals("second", NotificationStore.getCurrent()?.key)
+        assertTrue(NotificationStore.hasUndo())
+
+        assertTrue(NotificationStore.undoDismiss())
+
+        assertEquals("second", NotificationStore.getCurrent()?.key)
+        assertNotNull(NotificationStore.getAll().firstOrNull { it.key == "first" })
+        assertFalse(NotificationStore.hasUndo())
+    }
+
+    @Test
+    fun systemRemoval_invalidatesUndoForSameKey() {
+        NotificationStore.replaceAll(listOf(notice("hidden", timestamp = 200L)))
+        assertTrue(NotificationStore.dismissCurrent())
+
+        NotificationStore.removeByKey("hidden")
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertNull(NotificationStore.getCurrent())
+    }
+
+    @Test
+    fun newUpdateForDismissedKey_invalidatesOldUndoSnapshot() {
+        NotificationStore.replaceAll(
+            listOf(notice("hidden", title = "Old", timestamp = 200L), notice("other", timestamp = 100L))
+        )
+        assertTrue(NotificationStore.dismissCurrent())
+
+        NotificationStore.addOrUpdate(notice("hidden", title = "New", timestamp = 300L))
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertEquals("New", NotificationStore.getAll().first { it.key == "hidden" }.title)
+    }
+
+    @Test
+    fun clearAndReplaceAll_clearUndoState() {
+        NotificationStore.replaceAll(listOf(notice("hidden", timestamp = 200L)))
+        assertTrue(NotificationStore.dismissCurrent())
+        NotificationStore.clearAll()
+
+        assertEquals(0, NotificationStore.getCount())
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+
+        NotificationStore.replaceAll(listOf(notice("another", timestamp = 100L)))
+        assertTrue(NotificationStore.dismissCurrent())
+        NotificationStore.replaceAll(listOf(notice("replacement", timestamp = 300L)))
+
+        assertFalse(NotificationStore.hasUndo())
+        assertFalse(NotificationStore.undoDismiss())
+        assertEquals(listOf("replacement"), NotificationStore.getAll().map { it.key })
+    }
+
+
+    @Test
+    fun removeByKey_preservesSelectionWhenAnotherNoticeIsRemoved() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.removeByKey("first")
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun removeByKey_movesToValidNeighborWhenSelectedNoticeIsRemoved() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.removeByKey("selected")
+
+        assertEquals("last", NotificationStore.getCurrent()?.key)
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
+    fun replaceAll_preservesSelectionByKeyWhenPossible() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("selected", timestamp = 200L),
+                notice("last", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        NotificationStore.replaceAll(
+            listOf(
+                notice("newer", timestamp = 500L),
+                notice("selected", title = "Refreshed", timestamp = 100L)
+            )
+        )
+
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Refreshed", NotificationStore.getCurrent()?.title)
+    }
+
+    @Test
+    fun addOrUpdate_ignoresBlankKeys() {
+        NotificationStore.addOrUpdate(notice("   ", timestamp = 100L))
+
+        assertEquals(0, NotificationStore.getCount())
+        assertNull(NotificationStore.getCurrent())
+    }
+
+    @Test
+    fun concurrentAddOrUpdate_keepsKeysUniqueAndQueueWithinLimit() {
+        val workers = 8
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val executor = Executors.newFixedThreadPool(workers)
+
+        try {
+            repeat(workers) { worker ->
+                executor.execute {
+                    try {
+                        start.await()
+                        repeat(40) { iteration ->
+                            val key = "worker-$worker-item-${iteration % 20}"
+                            NotificationStore.addOrUpdate(
+                                notice(key, title = "Update $iteration", timestamp = (worker * 100 + iteration).toLong())
+                            )
+                        }
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+
+            start.countDown()
+            assertTrue("Workers did not finish in time", done.await(10, TimeUnit.SECONDS))
+
+            val snapshot = NotificationStore.getAll()
+            assertTrue(snapshot.size <= 15)
+            assertEquals(snapshot.size, snapshot.map { it.key }.toSet().size)
+            assertEquals(snapshot.size, NotificationStore.getCount())
+            assertTrue(snapshot.any { it.key == NotificationStore.getCurrent()?.key } || snapshot.isEmpty())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun concurrentAddAndRemove_keepsQueueSnapshotConsistent() {
+        val workers = 8
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(workers)
+        val executor = Executors.newFixedThreadPool(workers)
+
+        try {
+            repeat(workers) { worker ->
+                executor.execute {
+                    try {
+                        start.await()
+                        repeat(60) { iteration ->
+                            val key = "shared-${iteration % 20}"
+                            if ((worker + iteration) % 2 == 0) {
+                                NotificationStore.addOrUpdate(
+                                    notice(key, title = "Worker $worker", timestamp = (worker * 100 + iteration).toLong())
+                                )
+                            } else {
+                                NotificationStore.removeByKey(key)
+                            }
+                        }
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+
+            start.countDown()
+            assertTrue("Workers did not finish in time", done.await(10, TimeUnit.SECONDS))
+
+            val snapshot = NotificationStore.queueSnapshot()
+            val all = NotificationStore.getAll()
+            assertTrue(all.size <= 15)
+            assertEquals(all.size, all.map { it.key }.toSet().size)
+            assertEquals(all.size, snapshot.totalCount)
+            if (all.isEmpty()) {
+                assertNull(snapshot.current)
+                assertEquals(0, snapshot.currentIndex)
+            } else {
+                assertNotNull(snapshot.current)
+                assertTrue(all.any { it.key == snapshot.current?.key })
+                assertTrue(snapshot.currentIndex in all.indices)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun notice(
+        key: String,
+        title: String = key,
+        timestamp: Long
+    ) = NoticeItem(
+        key = key,
+        appName = "Test",
+        title = title,
+        text = "Body",
+        isCall = false,
+        timestamp = timestamp,
+        packageName = key
+    )
+}

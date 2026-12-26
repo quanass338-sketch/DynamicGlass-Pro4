@@ -1,91 +1,270 @@
 package com.example.dynamicglass
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 
 class IslandService : Service() {
-    private lateinit var windowManager: WindowManager
+    private var windowManager: WindowManager? = null
+    private var keyguardManager: KeyguardManager? = null
     private var islandView: IslandView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var isReceiverRegistered = false
+    private var isBatteryReceiverRegistered = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (context != null) BatteryStatusStore.update(context, intent)
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val km = keyguardManager ?: return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    islandView?.visibility = View.GONE
+                    islandView?.pauseAnimation()
+                }
+                Intent.ACTION_SCREEN_ON -> if (!km.isKeyguardLocked) {
+                    restoreIslandWindow()
+                }
+                Intent.ACTION_USER_PRESENT -> restoreIslandWindow()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        isRunning = false
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showIsland()
-    }
-
-    private fun showIsland() {
-        if (islandView != null) return
-        val view = IslandView(this)
-        @Suppress("DEPRECATION")
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else
-            WindowManager.LayoutParams.TYPE_PHONE
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = (if (getSharedPreferences("dynamic_glass_settings", MODE_PRIVATE)
-                    .getBoolean("bottom_position", false)) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = dp(32)
-        }
         try {
-            windowManager.addView(view, params)
-            islandView = view
+            startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: Exception) {
+            Log.e(TAG, "startForeground failed", e)
+            stopSelf()
+            return
+        }
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
+        registerScreenReceiver()
+        registerBatteryReceiver()
+        CallStateStore.start(this)
+        val shown = showIsland()
+        isRunning = shown
+        if (!shown) {
+            cleanupResources()
             stopSelf()
         }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        CallStateStore.start(this)
+        if (islandView == null) {
+            val shown = showIsland()
+            isRunning = shown
+            if (!shown) {
+                cleanupResources()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        } else {
+            updatePositionIfNeeded()
+            islandView?.refreshConfig()
+        }
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updatePositionIfNeeded()
+        islandView?.refreshConfig()
+    }
+
+    private fun updatePositionIfNeeded() {
+        AccessibilityIslandWindow.updatePosition()
+        islandView = islandView ?: AccessibilityIslandWindow.view
+    }
+
+    /**
+     * Re-check the accessibility overlay after the display wakes. Android may
+     * detach an accessibility window while the display is sleeping; showing a
+     * stale View reference does not recreate that window.
+     */
+    private fun restoreIslandWindow() {
+        try {
+            AccessibilityIslandWindow.ensureAttached()
+            val restored = AccessibilityIslandWindow.view
+            if (restored == null) {
+                Log.w(TAG, "Accessibility island is not available after screen wake")
+                return
+            }
+            islandView = restored
+            restored.visibility = View.VISIBLE
+            restored.resumeAnimation()
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to restore accessibility island after screen wake", error)
+        }
+    }
+
+    private fun registerBatteryReceiver() {
+        if (isBatteryReceiverRegistered) return
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        try {
+            val sticky = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(batteryReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(batteryReceiver, filter)
+            }
+            BatteryStatusStore.update(this, sticky)
+            isBatteryReceiverRegistered = true
+        } catch (e: Exception) {
+            isBatteryReceiverRegistered = false
+            Log.w(TAG, "registerBatteryReceiver failed", e)
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (isReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else registerReceiver(screenReceiver, filter)
+            isReceiverRegistered = true
+        } catch (e: Exception) {
+            isReceiverRegistered = false
+            Log.w(TAG, "registerScreenReceiver failed", e)
+        }
+    }
+
+    private fun showIsland(): Boolean {
+        if (islandView != null) return true
+        // The AccessibilityService owns TYPE_ACCESSIBILITY_OVERLAY and may connect
+        // after this foreground coordinator starts. Keep the coordinator alive
+        // while waiting; onServiceConnected will attach the view.
+        val accessibilityServiceEnabled = try {
+            val enabled = android.provider.Settings.Secure.getString(
+                contentResolver,
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val target = android.content.ComponentName(
+                this, DynamicGlassAccessibilityService::class.java
+            ).flattenToString()
+            enabled.split(':').any { it.equals(target, ignoreCase = true) }
+        } catch (_: Exception) { false }
+
+        if (accessibilityServiceEnabled) {
+            AccessibilityIslandWindow.ensureAttached()
+            val hosted = AccessibilityIslandWindow.view
+            if (hosted != null) {
+                islandView = hosted
+                return true
+            }
+        }
+        Log.w(TAG, "Accessibility overlay host is not connected yet; waiting for service connection")
+        return true
+    }
+
+    fun attachAccessibilityWindow(view: IslandView?) {
+        islandView = view
+        if (view != null && keyguardManager?.isKeyguardLocked == true) {
+            view.visibility = View.GONE
+            view.pauseAnimation()
+        }
+    }
+
+    private fun cleanupResources() {
+        isRunning = false
+        QuickActionsHelper.unregisterTorchCallback(this, this)
+        CallStateStore.stop()
+        if (isBatteryReceiverRegistered) {
+            try { unregisterReceiver(batteryReceiver) }
+            catch (e: Exception) { Log.w(TAG, "unregisterBatteryReceiver failed", e) }
+            isBatteryReceiverRegistered = false
+        }
+        if (isReceiverRegistered) {
+            try { unregisterReceiver(screenReceiver) }
+            catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
+            isReceiverRegistered = false
+        }
+        islandView?.pauseAnimation()
+        AccessibilityIslandWindow.removeWindow()
+        islandView = null
+        layoutParams = null
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+            else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Exception) { }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        islandView?.let {
-            try { windowManager.removeView(it) } catch (_: Exception) {}
-        }
-        islandView = null
+        cleanupResources()
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "Dynamic Glass", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Keeps the Dynamic Glass overlay running" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass Pro 5.0",
+                NotificationManager.IMPORTANCE_LOW).apply {
+                description = "保持灵动岛活动服务运行"
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26)
-            Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-        return builder
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dynamic Glass is active")
-            .setContentText("Tap the app to manage the floating island")
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
+        else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Dynamic Glass Pro 5.0 运行中")
+            .setContentText("灵动岛活动与媒体状态正在运行")
             .setOngoing(true)
             .build()
     }
 
     companion object {
+        private const val TAG = "DynamicGlass-Service"
+        const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
+        @Volatile private var instance: IslandService? = null
+        fun onAccessibilityWindowAttached(view: IslandView?) {
+            instance?.attachAccessibilityWindow(view)
+        }
+        fun stopForAccessibilityUnavailable() {
+            instance?.stopSelf()
+        }
+        @Volatile var isRunning: Boolean = false
+            private set
     }
 }
