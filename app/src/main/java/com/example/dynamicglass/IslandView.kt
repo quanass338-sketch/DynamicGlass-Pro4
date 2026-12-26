@@ -1011,7 +1011,6 @@ class IslandView(context: Context) : View(context) {
         val count = queue.totalCount
         val battery = BatteryStatusStore.snapshot()
         val liveActivity = LiveActivityStore.snapshot()
-        val livePresentation = LiveActivityFormatter.format(liveActivity)
         if (TimerStore.state != TimerStore.State.IDLE) {
             val timerState = TimerStore.state
             val timerLabel = when (timerState) {
