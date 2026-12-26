@@ -61,4 +61,42 @@ class LiveActivityFormatterTest {
         )
         assertEquals("订单更新", result?.stage)
     }
+
+    @Test
+    fun onlyRecognizedOngoingNavigationCanBePromoted() {
+        assertEquals(true, LiveActivityFormatter.isOngoing(
+            snapshot("com.autonavi.minimap", "导航", "前方 500 米右转")
+        ))
+        assertEquals(false, LiveActivityFormatter.isOngoing(
+            snapshot("com.autonavi.minimap", "导航", "已到达目的地")
+        ))
+        assertEquals(false, LiveActivityFormatter.isOngoing(
+            snapshot("com.autonavi.minimap", "导航", "欢迎使用高德地图")
+        ))
+    }
+
+    @Test
+    fun completedRideAndDeliveryAreNotPromoted() {
+        assertEquals(true, LiveActivityFormatter.isOngoing(
+            snapshot("com.sdu.didi.psnger", "打车", "司机已到达，请上车")
+        ))
+        assertEquals(false, LiveActivityFormatter.isOngoing(
+            snapshot("com.sdu.didi.psnger", "打车", "行程已结束")
+        ))
+        assertEquals(true, LiveActivityFormatter.isOngoing(
+            snapshot("com.sankuai.meituan", "外卖", "骑手正在配送")
+        ))
+        assertEquals(false, LiveActivityFormatter.isOngoing(
+            snapshot("com.sankuai.meituan", "外卖", "订单已完成，已送达")
+        ))
+    }
+
+    @Test
+    fun unknownAppsAndNullSnapshotsAreNotPromoted() {
+        assertEquals(false, LiveActivityFormatter.isOngoing(
+            snapshot("com.unknown.app", "导航", "正在导航")
+        ))
+        assertEquals(false, LiveActivityFormatter.isOngoing(null))
+    }
+
 }
