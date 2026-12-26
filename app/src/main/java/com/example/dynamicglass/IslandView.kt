@@ -64,7 +64,7 @@ class IslandView(context: Context) : View(context) {
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
-    private var trackingNotificationShadeGesture = false
+    private val notificationShadeGesture = NotificationShadeGesture()
     private var cachedTheme: GlassTheme? = null
 
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1462,7 +1462,7 @@ class IslandView(context: Context) : View(context) {
                 downY = event.y
                 val bottomPosition = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
                     .getBoolean("bottom_position", false)
-                trackingNotificationShadeGesture = !bottomPosition && downY <= dp(24f)
+                notificationShadeGesture.begin(bottomPosition, downX, downY, dp(24f))
                 pressedTarget = hitTest(event.x, event.y)
                 if (pressedTarget == TouchTarget.CAPSULE) animateCapsulePress(true)
                 invalidate()
@@ -1478,21 +1478,14 @@ class IslandView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (trackingNotificationShadeGesture) {
-                    val dragY = event.y - downY
-                    val dragX = event.x - downX
-                    if (dragY >= dp(36f) && dragY > abs(dragX)) {
-                        // Once a top-edge downward swipe is recognized, consume the
-                        // entire gesture even if Android declines the global action.
-                        // Otherwise ACTION_UP can fall through and trigger an island
-                        // action (for example, dismissing the selected notification).
-                        trackingNotificationShadeGesture = false
-                        pressedTarget = TouchTarget.NONE
-                        animateCapsulePress(false)
-                        AccessibilityIslandWindow.expandNotificationShade()
-                        invalidate()
-                        return true
-                    }
+                if (notificationShadeGesture.shouldExpand(event.x, event.y, dp(36f))) {
+                    // Consume the full recognized gesture even if Android declines
+                    // the global action; ACTION_UP must not trigger an island action.
+                    pressedTarget = TouchTarget.NONE
+                    animateCapsulePress(false)
+                    AccessibilityIslandWindow.expandNotificationShade()
+                    invalidate()
+                    return true
                 }
                 if (isSeekingMedia) {
                     updateMediaSeekPreview(event.x, dispatch = true)
@@ -1500,7 +1493,7 @@ class IslandView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                trackingNotificationShadeGesture = false
+                notificationShadeGesture.reset()
                 animateCapsulePress(false)
                 if (isSeekingMedia) {
                     // A canceled gesture must not leave an intermediate remote seek applied.
