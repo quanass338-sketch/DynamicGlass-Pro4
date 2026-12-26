@@ -8,11 +8,11 @@ class CallStateStoreTest {
     fun activeCallEndingProducesTransientEndedState() {
         assertEquals(
             CallStateStore.State.ENDED,
-            CallStateStore.resolveObservedState(CallStateStore.State.RINGING, CallStateStore.State.IDLE)
+            CallStateTransitions.resolve(CallStateStore.State.RINGING, CallStateStore.State.IDLE)
         )
         assertEquals(
             CallStateStore.State.ENDED,
-            CallStateStore.resolveObservedState(CallStateStore.State.OFFHOOK, CallStateStore.State.IDLE)
+            CallStateTransitions.resolve(CallStateStore.State.OFFHOOK, CallStateStore.State.IDLE)
         )
     }
 
@@ -20,7 +20,7 @@ class CallStateStoreTest {
     fun endedCallCanReturnToIdleAndReleaseSchedulerPriority() {
         assertEquals(
             CallStateStore.State.IDLE,
-            CallStateStore.resolveObservedState(CallStateStore.State.ENDED, CallStateStore.State.IDLE)
+            CallStateTransitions.resolve(CallStateStore.State.ENDED, CallStateStore.State.IDLE)
         )
     }
 
@@ -28,15 +28,15 @@ class CallStateStoreTest {
     fun idleAndNonEndingTransitionsRemainUnchanged() {
         assertEquals(
             CallStateStore.State.IDLE,
-            CallStateStore.resolveObservedState(CallStateStore.State.IDLE, CallStateStore.State.IDLE)
+            CallStateTransitions.resolve(CallStateStore.State.IDLE, CallStateStore.State.IDLE)
         )
         assertEquals(
             CallStateStore.State.OFFHOOK,
-            CallStateStore.resolveObservedState(CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK)
+            CallStateTransitions.resolve(CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK)
         )
         assertEquals(
             CallStateStore.State.RINGING,
-            CallStateStore.resolveObservedState(CallStateStore.State.IDLE, CallStateStore.State.RINGING)
+            CallStateTransitions.resolve(CallStateStore.State.IDLE, CallStateStore.State.RINGING)
         )
     }
 }
