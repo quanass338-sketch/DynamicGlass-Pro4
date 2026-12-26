@@ -473,8 +473,21 @@ class IslandView(context: Context) : View(context) {
             canvas.restoreToCount(save)
         }
         if (expandedAlpha > 0) {
-            val save = canvas.saveLayerAlpha(capsuleRect, expandedAlpha)
+            val activity = IslandActivityScheduler.primaryActivity()
+            val animateExpandedContent = IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+                activity, CallStateStore.state.name
+            )
+            val transitionProgress = if (animateExpandedContent) {
+                specialMotionProgress.coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            val layerAlpha = (expandedAlpha * transitionProgress).toInt().coerceIn(0, 255)
+            val save = canvas.saveLayerAlpha(capsuleRect, layerAlpha)
             canvas.clipRect(capsuleRect)
+            if (animateExpandedContent && transitionProgress < 1f) {
+                canvas.translate(0f, dp((1f - transitionProgress) * 6f))
+            }
             drawExpanded(canvas)
             canvas.restoreToCount(save)
         }
