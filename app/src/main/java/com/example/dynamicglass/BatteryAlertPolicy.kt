@@ -2,7 +2,7 @@ package com.example.dynamicglass
 
 /** Pure transition policy for opt-in battery alerts. */
 object BatteryAlertPolicy {
-    const val PREFS_NAME = "dynamic_glass_prefs"
+    const val PREFS_NAME = "dynamic_glass_settings"
     const val KEY_LOW_ENABLED = "battery_alert_low_enabled"
     const val KEY_FULL_ENABLED = "battery_alert_full_enabled"
     const val KEY_LOW_THRESHOLD = "battery_alert_low_threshold"
