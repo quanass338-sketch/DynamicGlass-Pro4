@@ -147,10 +147,15 @@ class IslandView(context: Context) : View(context) {
     private var hasDispatchedMediaSeek = false
     private val mediaSeekThrottle = MediaSeekThrottle()
     private var transitionIncomingKey: String? = null
+    private var observedPrimaryActivity = IslandActivityScheduler.primaryActivity()
+    private var outgoingActivityLabel: String? = null
+    private var activityTransitionProgress = 1f
+    private var activityTransitionAnimator: ValueAnimator? = null
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncAlbumArtTransition()
+            syncPrimaryActivityTransition()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
@@ -271,6 +276,10 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
+        activityTransitionAnimator?.cancel()
+        activityTransitionAnimator = null
+        outgoingActivityLabel = null
+        activityTransitionProgress = 1f
         capsulePressAnimator?.cancel()
         capsulePressAnimator = null
         capsulePressScale = 1f
@@ -441,11 +450,10 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(pressSave)
     }
 
-    private fun drawCollapsed(canvas: Canvas) {
+    private fun activityLabel(activity: IslandActivityScheduler.Activity): String {
         val notice = NotificationStore.getCurrent()
-        val hasMedia = MediaBridge.hasActiveSession
         val battery = BatteryStatusStore.snapshot()
-        val label = when (IslandActivityScheduler.primaryActivity()) {
+        return when (activity) {
             IslandActivityScheduler.Activity.CALL -> CallStateStore.displayLabel()
             IslandActivityScheduler.Activity.TIMER -> "计时 " + TimerStore.formattedRemaining()
             IslandActivityScheduler.Activity.PLAYING_MEDIA,
@@ -458,11 +466,75 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
             IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
         }
+    }
 
-        // A small live indicator replaces the old centered product-name label.
+    private fun syncPrimaryActivityTransition() {
+        val nextActivity = IslandActivityScheduler.primaryActivity()
+        if (nextActivity == observedPrimaryActivity) return
+        val previousLabel = activityLabel(observedPrimaryActivity)
+        observedPrimaryActivity = nextActivity
+        activityTransitionAnimator?.cancel()
+        activityTransitionAnimator = null
+        if (!isAttachedToWindow) {
+            outgoingActivityLabel = null
+            activityTransitionProgress = 1f
+            return
+        }
+        outgoingActivityLabel = previousLabel
+        activityTransitionProgress = 0f
+        activityTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 240L
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { animator ->
+                if (activityTransitionAnimator === this) {
+                    activityTransitionProgress = animator.animatedValue as Float
+                    invalidate()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (activityTransitionAnimator === this@apply) {
+                        outgoingActivityLabel = null
+                        activityTransitionProgress = 1f
+                        activityTransitionAnimator = null
+                        invalidate()
+                    }
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (activityTransitionAnimator === this@apply) {
+                        activityTransitionAnimator = null
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun drawCameraSafeActivityLabel(canvas: Canvas, label: String, baseline: Float, alpha: Int, offsetY: Float) {
+        val originalAlpha = textPaint.alpha
+        val originalAlign = textPaint.textAlign
+        textPaint.alpha = alpha.coerceIn(0, 255)
+        textPaint.textAlign = Paint.Align.LEFT
+        val cameraGapHalf = dp(17f)
+        val leftTextX = dp(34f)
+        val leftTextWidth = (width / 2f - cameraGapHalf - leftTextX).coerceAtLeast(0f)
+        val rightTextX = width / 2f + cameraGapHalf
+        val rightTextWidth = (width - dp(14f) - rightTextX).coerceAtLeast(0f)
+        val (leftLabel, rightLabel) = splitTextAroundCamera(label, leftTextWidth, rightTextWidth, textPaint)
+        if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline + offsetY, textPaint)
+        if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline + offsetY, textPaint)
+        textPaint.alpha = originalAlpha
+        textPaint.textAlign = originalAlign
+    }
+
+    private fun drawCollapsed(canvas: Canvas) {
+        val activity = IslandActivityScheduler.primaryActivity()
+        val label = activityLabel(activity)
+        val hasMedia = MediaBridge.hasActiveSession
+        val notice = NotificationStore.getCurrent()
         val centerY = height / 2f
-        if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.PLAYING_MEDIA ||
-            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+        if (activity == IslandActivityScheduler.Activity.PLAYING_MEDIA ||
+            activity == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
             for (i in 0..3) {
                 val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
                 val x = dp(15f + i * 4f)
@@ -475,24 +547,22 @@ class IslandView(context: Context) : View(context) {
 
         textPaint.textSize = dp(11.5f)
         val baseline = centerY - (textPaint.ascent() + textPaint.descent()) / 2f
-        // Flip5's selfie camera occupies the center of the top cutout. Keep a
-        // physical text-free corridor there and render the compact label in
-        // two independently fitted segments on either side.
-        val cameraGapHalf = dp(17f)
-        val leftTextX = dp(34f)
-        val leftTextWidth = (width / 2f - cameraGapHalf - leftTextX).coerceAtLeast(0f)
-        val rightTextX = width / 2f + cameraGapHalf
-        val rightTextWidth = (width - dp(14f) - rightTextX).coerceAtLeast(0f)
-        val (leftLabel, rightLabel) = splitTextAroundCamera(label, leftTextWidth, rightTextWidth, textPaint)
-        if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline, textPaint)
-        if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline, textPaint)
+        val progress = activityTransitionProgress.coerceIn(0f, 1f)
+        val runningTransition = outgoingActivityLabel != null && progress < 1f
+        if (runningTransition) {
+            drawCameraSafeActivityLabel(canvas, outgoingActivityLabel.orEmpty(), baseline,
+                (255f * (1f - progress)).toInt(), -dp(5f) * progress)
+            drawCameraSafeActivityLabel(canvas, label, baseline,
+                (255f * progress).toInt(), dp(5f) * (1f - progress))
+        } else {
+            drawCameraSafeActivityLabel(canvas, label, baseline, 255, 0f)
+        }
 
         if (hasMedia || notice != null) {
             val dotX = width - dp(14f)
             canvas.drawCircle(dotX, centerY, dp(2.5f), accentPaint)
         }
     }
-
 
     /**
      * Start a transition only when the actual bitmap reference changes.
