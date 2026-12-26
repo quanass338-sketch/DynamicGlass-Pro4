@@ -130,7 +130,9 @@ class IslandView(context: Context) : View(context) {
     private var previousAlbumArt: android.graphics.Bitmap? = null
     private var albumArtTransitionProgress = 1f
     private var albumArtTransitionAnimator: ValueAnimator? = null
-    private var observedMediaTextIdentity = "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+    private var observedMediaTextIdentity = mediaTextIdentity()
+    private var observedMediaTitle = MediaBridge.title
+    private var observedMediaArtist = MediaBridge.artist
     private var observedPlaybackState = MediaBridge.isPlaying
     private var outgoingPlaybackGlyph: String? = null
     private var playbackTransitionProgress = 1f
@@ -296,6 +298,8 @@ class IslandView(context: Context) : View(context) {
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
         observedMediaTextIdentity = mediaTextIdentity()
+        observedMediaTitle = MediaBridge.title
+        observedMediaArtist = MediaBridge.artist
         previousMediaTitle = null
         previousMediaArtist = null
         albumArtTransitionProgress = 1f
@@ -644,8 +648,13 @@ class IslandView(context: Context) : View(context) {
         if (!artworkChanged && !textChanged) return
 
         if (textChanged) {
-            previousMediaTitle = MediaBridge.title.takeIf { it.isNotBlank() }
-            previousMediaArtist = MediaBridge.artist
+            // MediaBridge publishes the new metadata before notifying listeners.
+            // Keep the last rendered values separately so the outgoing title and
+            // artist really belong to the previous track, not the incoming one.
+            previousMediaTitle = observedMediaTitle.takeIf { it.isNotBlank() }
+            previousMediaArtist = observedMediaArtist
+            observedMediaTitle = MediaBridge.title
+            observedMediaArtist = MediaBridge.artist
             observedMediaTextIdentity = nextTextIdentity
         }
         val old = observedAlbumArt
