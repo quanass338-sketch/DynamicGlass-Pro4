@@ -1,0 +1,9 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/dg_ic_call_pulse">
+    <target
+        android:name="callPulseGroup"
+        android:animation="@animator/dg_call_pulse_scale_x" />
+    <target
+        android:name="callPulseGroup"
+        android:animation="@animator/dg_call_pulse_scale_y" />
+</animated-vector>
