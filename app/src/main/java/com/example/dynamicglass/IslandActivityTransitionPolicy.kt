@@ -2,6 +2,18 @@ package com.example.dynamicglass
 
 /** Stable identity for entrance animations; payload text is deliberately excluded. */
 internal object IslandActivityTransitionPolicy {
+    fun usesExpandedContentEntrance(
+        activity: IslandActivityScheduler.Activity,
+        callState: String
+    ): Boolean = when (activity) {
+        IslandActivityScheduler.Activity.OTP,
+        IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+        IslandActivityScheduler.Activity.PLAYING_MEDIA,
+        IslandActivityScheduler.Activity.PAUSED_MEDIA -> false
+        IslandActivityScheduler.Activity.CALL -> callState != "RINGING"
+        else -> true
+    }
+
     fun identity(
         activity: IslandActivityScheduler.Activity,
         callState: String,
