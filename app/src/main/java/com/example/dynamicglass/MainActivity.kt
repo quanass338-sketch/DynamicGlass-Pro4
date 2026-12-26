@@ -233,6 +233,10 @@ class MainActivity : Activity() {
             updateStatusViews()
         }.also(::addFull)
 
+        addFull(label("支持与下载", 17f))
+        addFull(button("用户反馈与功能建议") { SupportCenter.showFeedback(this) })
+        addFull(button("应用下载与版本更新") { SupportCenter.showDownloads(this) })
+
         addFull(label("提示：胶囊窗口由无障碍服务承载，不需要单独授权普通悬浮窗；外屏仍受 One UI 窗口策略限制。",
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
