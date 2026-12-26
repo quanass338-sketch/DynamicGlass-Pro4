@@ -1482,13 +1482,16 @@ class IslandView(context: Context) : View(context) {
                     val dragY = event.y - downY
                     val dragX = event.x - downX
                     if (dragY >= dp(36f) && dragY > abs(dragX)) {
+                        // Once a top-edge downward swipe is recognized, consume the
+                        // entire gesture even if Android declines the global action.
+                        // Otherwise ACTION_UP can fall through and trigger an island
+                        // action (for example, dismissing the selected notification).
                         trackingNotificationShadeGesture = false
                         pressedTarget = TouchTarget.NONE
                         animateCapsulePress(false)
-                        if (AccessibilityIslandWindow.expandNotificationShade()) {
-                            invalidate()
-                            return true
-                        }
+                        AccessibilityIslandWindow.expandNotificationShade()
+                        invalidate()
+                        return true
                     }
                 }
                 if (isSeekingMedia) {
