@@ -1478,6 +1478,7 @@ class IslandView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (notificationShadeGesture.isConsuming) return true
                 if (notificationShadeGesture.shouldExpand(event.x, event.y, dp(36f))) {
                     // Consume the full recognized gesture even if Android declines
                     // the global action; ACTION_UP must not trigger an island action.
@@ -1507,6 +1508,14 @@ class IslandView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (notificationShadeGesture.isConsuming) {
+                    notificationShadeGesture.reset()
+                    pressedTarget = TouchTarget.NONE
+                    animateCapsulePress(false)
+                    invalidate()
+                    return true
+                }
+                notificationShadeGesture.reset()
                 animateCapsulePress(false)
                 if (isSeekingMedia) {
                     updateMediaSeekPreview(event.x, dispatch = false)
