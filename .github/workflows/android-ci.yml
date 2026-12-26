@@ -1,10 +1,10 @@
-name: Android CI
+name: Android CI — Pro 6.0 Debug
 
 on:
   push:
-    branches: [main, pro-5.0-dev, pro-6.0-dev]
+    branches: [pro-6.0-dev]
   pull_request:
-    branches: [main, pro-5.0-dev, pro-6.0-dev]
+    branches: [pro-6.0-dev]
   workflow_dispatch:
 
 permissions:
@@ -34,26 +34,13 @@ jobs:
       - name: Install Android SDK Platform 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Bootstrap and build with Gradle Wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if ./gradlew clean testDebugUnitTest assembleDebug --stacktrace; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Gradle build failed; retrying after transient repository/network errors (attempt $attempt/3)."
-              sleep 30
-            fi
-          done
-          echo "Gradle build failed after 3 attempts."
-          exit 1
+      - name: Build and test Debug APK
+        run: ./gradlew clean testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
-      - name: Generate debug APK integrity evidence
+      - name: Generate Debug APK integrity evidence
         shell: bash
         run: |
           set -euo pipefail
@@ -61,16 +48,14 @@ jobs:
           test -s "$APK_PATH"
           sha256sum "$APK_PATH" | awk '{print $1 "  app-debug.apk"}' > "$APK_PATH.sha256"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" > "$APK_PATH.signing.txt"
-          echo "Debug APK SHA-256:"
           cat "$APK_PATH.sha256"
-          echo "Debug APK signing certificate report:"
           cat "$APK_PATH.signing.txt"
-          echo "NOTE: This is a CI Debug signing identity, not the production Release signing identity."
+          echo "Pro 6.0 is Debug-only; no production Release APK is generated on this branch."
 
-      - name: Upload debug APK and integrity evidence
+      - name: Upload Debug APK and integrity evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicGlass-debug-apk-with-integrity
+          name: DynamicGlass-6.0-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
