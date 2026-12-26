@@ -41,13 +41,9 @@ class IslandService : Service() {
                     islandView?.pauseAnimation()
                 }
                 Intent.ACTION_SCREEN_ON -> if (!km.isKeyguardLocked) {
-                    islandView?.visibility = View.VISIBLE
-                    islandView?.resumeAnimation()
+                    restoreIslandWindow()
                 }
-                Intent.ACTION_USER_PRESENT -> {
-                    islandView?.visibility = View.VISIBLE
-                    islandView?.resumeAnimation()
-                }
+                Intent.ACTION_USER_PRESENT -> restoreIslandWindow()
             }
         }
     }
@@ -104,6 +100,27 @@ class IslandService : Service() {
     private fun updatePositionIfNeeded() {
         AccessibilityIslandWindow.updatePosition()
         islandView = islandView ?: AccessibilityIslandWindow.view
+    }
+
+    /**
+     * Re-check the accessibility overlay after the display wakes. Android may
+     * detach an accessibility window while the display is sleeping; showing a
+     * stale View reference does not recreate that window.
+     */
+    private fun restoreIslandWindow() {
+        try {
+            AccessibilityIslandWindow.ensureAttached()
+            val restored = AccessibilityIslandWindow.view
+            if (restored == null) {
+                Log.w(TAG, "Accessibility island is not available after screen wake")
+                return
+            }
+            islandView = restored
+            restored.visibility = View.VISIBLE
+            restored.resumeAnimation()
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to restore accessibility island after screen wake", error)
+        }
     }
 
     private fun registerBatteryReceiver() {
