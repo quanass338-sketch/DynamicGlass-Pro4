@@ -46,5 +46,9 @@ object IslandActivityScheduler {
         else -> Activity.IDLE
     }
 
+    /** Media gets its dedicated full-width player only when it wins the scheduler. */
+    internal fun usesMediaShowcase(activity: Activity): Boolean =
+        activity == Activity.PLAYING_MEDIA || activity == Activity.PAUSED_MEDIA
+
     fun isCallDominant(): Boolean = primaryActivity() == Activity.CALL
 }
