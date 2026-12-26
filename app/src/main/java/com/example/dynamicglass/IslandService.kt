@@ -259,9 +259,18 @@ class IslandService : Service() {
 
     private fun refreshLiveUpdateNotification() {
         if (Build.VERSION.SDK_INT < 36) return
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        val channel = notificationManager.getNotificationChannel(LIVE_UPDATE_CHANNEL_ID)
+        val canPromote = androidx.core.app.NotificationManagerCompat.from(this)
+            .canPostPromotedNotifications()
+        if (!canPromote || channel?.importance == NotificationManager.IMPORTANCE_MIN) {
+            notificationManager.cancel(LIVE_UPDATE_NOTIFICATION_ID)
+            lastLiveUpdateSignature = null
+            return
+        }
         val snapshot = LiveActivityStore.snapshot()
         if (snapshot == null || !LiveActivityFormatter.isOngoing(snapshot)) {
-            getSystemService(NotificationManager::class.java).cancel(LIVE_UPDATE_NOTIFICATION_ID)
+            notificationManager.cancel(LIVE_UPDATE_NOTIFICATION_ID)
             lastLiveUpdateSignature = null
             return
         }
@@ -289,9 +298,14 @@ class IslandService : Service() {
             .setRequestPromotedOngoing(true)
             .setShortCriticalText(presentation.stage.take(7))
             .build()
+        if (!notification.hasPromotableCharacteristics()) {
+            Log.w(TAG, "Live Update notification does not meet system promotion requirements")
+            notificationManager.cancel(LIVE_UPDATE_NOTIFICATION_ID)
+            lastLiveUpdateSignature = null
+            return
+        }
         try {
-            getSystemService(NotificationManager::class.java)
-                .notify(LIVE_UPDATE_NOTIFICATION_ID, notification)
+            notificationManager.notify(LIVE_UPDATE_NOTIFICATION_ID, notification)
             lastLiveUpdateSignature = signature
         } catch (e: Exception) {
             Log.w(TAG, "Could not post lock-screen Live Update", e)
@@ -621,7 +635,7 @@ class IslandService : Service() {
         const val ACTION_TIMER_TOGGLE = "com.example.dynamicglass.ACTION_TIMER_TOGGLE"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val BATTERY_ALERT_CHANNEL_ID = "dynamic_glass_battery_alerts"
-        private const val LIVE_UPDATE_CHANNEL_ID = "dynamic_glass_live_updates"
+        const val LIVE_UPDATE_CHANNEL_ID = "dynamic_glass_live_updates"
         private const val LIVE_UPDATE_NOTIFICATION_ID = 7002
         private const val BATTERY_ALERT_NOTIFICATION_ID = 7300
         private const val NOTIFICATION_ID = 7001
