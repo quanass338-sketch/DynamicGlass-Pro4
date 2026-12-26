@@ -44,6 +44,10 @@ class IslandView(context: Context) : View(context) {
         (resources.getDrawable(R.drawable.dg_avd_call_pulse, context.theme) as? AnimatedVectorDrawable)
             ?.also { it.callback = this }
     }
+    private val otpPulseDrawable: AnimatedVectorDrawable? by lazy {
+        (resources.getDrawable(R.drawable.dg_avd_otp_pulse, context.theme) as? AnimatedVectorDrawable)
+            ?.also { it.callback = this }
+    }
 
     private var expanded = false
     private var expansionProgress = 0f
@@ -297,6 +301,7 @@ class IslandView(context: Context) : View(context) {
         callStateListener()
         syncSpecialAnimation()
         syncCallPulseAnimation()
+        syncOtpPulseAnimation()
         startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
     }
@@ -310,6 +315,7 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
         ringingCallDrawable?.stop()
+        otpPulseDrawable?.stop()
         val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
         detachedTransition?.cancel()
@@ -342,6 +348,7 @@ class IslandView(context: Context) : View(context) {
     fun pauseAnimation() {
         isPaused = true
         ringingCallDrawable?.stop()
+        otpPulseDrawable?.stop()
         handler.removeCallbacks(animRunnable)
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
@@ -357,6 +364,7 @@ class IslandView(context: Context) : View(context) {
         isPaused = false
         syncSpecialAnimation()
         syncCallPulseAnimation()
+        syncOtpPulseAnimation()
         startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
         callStateListener()
@@ -708,6 +716,16 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun syncOtpPulseAnimation() {
+        val drawable = otpPulseDrawable ?: return
+        if (isAttachedToWindow && !isPaused &&
+            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.OTP) {
+            if (!drawable.isRunning) drawable.start()
+        } else if (drawable.isRunning) {
+            drawable.stop()
+        }
+    }
+
     private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
         val x = dp(21f)
         val progress = specialMotionProgress.coerceIn(0f, 1f)
@@ -750,7 +768,17 @@ class IslandView(context: Context) : View(context) {
                 drawVectorIndicator(canvas, icon, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.OTP -> {
-                drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
+                val drawable = otpPulseDrawable
+                if (drawable != null) {
+                    val size = dp(16f).toInt()
+                    drawable.setBounds(
+                        (x - size / 2f).toInt(), (centerY - size / 2f).toInt(),
+                        (x + size / 2f).toInt(), (centerY + size / 2f).toInt()
+                    )
+                    drawable.draw(canvas)
+                } else {
+                    drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
+                }
             }
             IslandActivityScheduler.Activity.PLAYING_MEDIA -> {
                 drawMediaActivityIndicator(canvas, x, centerY, animated = true)
