@@ -257,7 +257,18 @@ object SupportCenter {
 
             val selectedFingerprints = certificateFingerprints(archiveSigners)
             val installedFingerprints = certificateFingerprints(installedSigners)
-            val sameSigner = selectedFingerprints == installedFingerprints
+            val installedSigning = installed.signingInfo
+            val archiveHistory = if (archiveSigning.hasMultipleSigners()) {
+                emptySet()
+            } else {
+                archiveSigning.signingCertificateHistory?.let { certificateFingerprints(it) } ?: emptySet()
+            }
+            val supportsInstalledSignerHistory =
+                installedSigning != null &&
+                !installedSigning.hasMultipleSigners() &&
+                installedFingerprints.size == 1 &&
+                installedFingerprints.first() in archiveHistory
+            val sameSigner = selectedFingerprints == installedFingerprints || supportsInstalledSignerHistory
             val sha256 = digest.digest().joinToString("") { "%02X".format(it) }
             val certList = selectedFingerprints.joinToString("\n") { it.chunked(2).joinToString(":") }
 
