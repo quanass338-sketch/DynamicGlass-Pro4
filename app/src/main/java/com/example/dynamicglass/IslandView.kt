@@ -630,6 +630,19 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun drawVectorIndicator(canvas: Canvas, resourceId: Int, centerX: Float, centerY: Float, sizeDp: Float = 16f) {
+        val drawable = context.getDrawable(resourceId)?.mutate() ?: return
+        val size = dp(sizeDp)
+        drawable.setTint(Color.WHITE)
+        drawable.setBounds(
+            (centerX - size / 2f).toInt(),
+            (centerY - size / 2f).toInt(),
+            (centerX + size / 2f).toInt(),
+            (centerY + size / 2f).toInt()
+        )
+        drawable.draw(canvas)
+    }
+
     private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
         val x = dp(21f)
         val progress = specialMotionProgress.coerceIn(0f, 1f)
@@ -646,33 +659,21 @@ class IslandView(context: Context) : View(context) {
                 if (CallStateStore.state == CallStateStore.State.RINGING) {
                     val previousAlpha = accentPaint.alpha
                     accentPaint.alpha = ((1f - progress) * 150f).toInt().coerceIn(0, 150)
-                    val radius = dp(5f + 7f * progress)
-                    canvas.drawCircle(x, centerY, radius, accentPaint)
+                    canvas.drawCircle(x, centerY, dp(5f + 7f * progress), accentPaint)
                     accentPaint.alpha = previousAlpha
                 }
-                val oldSize = textPaint.textSize
-                val oldAlign = textPaint.textAlign
-                textPaint.textSize = dp(13f)
-                textPaint.textAlign = Paint.Align.CENTER
-                val glyph = if (CallStateStore.state == CallStateStore.State.RINGING) "☎" else "●"
-                canvas.drawText(glyph, x, centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
-                textPaint.textSize = oldSize
-                textPaint.textAlign = oldAlign
+                drawVectorIndicator(canvas, R.drawable.dg_ic_call, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.BATTERY -> {
-                if (BatteryStatusStore.snapshot()?.charging == true) {
-                    val oldSize = textPaint.textSize
-                    val oldAlign = textPaint.textAlign
-                    textPaint.textSize = dp(15f)
-                    textPaint.textAlign = Paint.Align.CENTER
-                    canvas.drawText("ϟ", x, centerY - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
-                    textPaint.textSize = oldSize
-                    textPaint.textAlign = oldAlign
-                } else canvas.drawCircle(x, centerY, dp(4f), accentPaint)
+                val icon = if (BatteryStatusStore.snapshot()?.charging == true) {
+                    R.drawable.dg_ic_bolt
+                } else {
+                    R.drawable.dg_ic_battery
+                }
+                drawVectorIndicator(canvas, icon, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.OTP -> {
-                canvas.drawCircle(x, centerY, dp(4.5f), accentPaint)
-                canvas.drawCircle(x, centerY, dp(1.7f), backgroundPaint)
+                drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
             }
             else -> canvas.drawCircle(x, centerY, dp(4f), accentPaint)
         }
