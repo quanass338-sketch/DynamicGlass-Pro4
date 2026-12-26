@@ -224,13 +224,17 @@ class IslandView(context: Context) : View(context) {
             val theme = GlassTheme.getCurrent(context)
             // Refresh playback progress at ~60 FPS while expanded. Keep the
             // animated theme's visual phase tied to its original 80 ms cadence.
+            // Playback progress does not need a 60 FPS redraw. Use a slower
+            // cadence while expanded and an inexpensive cadence while collapsed.
+            // Live-activity text is event-driven; its store notifies listeners on
+            // changes and expiry, so it must not keep a permanent frame loop alive.
             val intervalMs = when {
-                expanded && MediaBridge.isPlaying -> 16L
-                MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 80L
-                theme.isAnimated || LiveActivityStore.snapshot() != null -> 80L
+                expanded && MediaBridge.isPlaying -> 120L
+                MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 500L
+                theme.isAnimated -> 120L
                 else -> return
             }
-            if (theme.isAnimated || LiveActivityStore.snapshot() != null) {
+            if (theme.isAnimated) {
                 phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
@@ -242,8 +246,7 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || LiveActivityStore.snapshot() != null ||
-            (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
+        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
             handler.post(animRunnable)
         }
     }
@@ -410,12 +413,14 @@ class IslandView(context: Context) : View(context) {
         undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
-        val iconTop = dp(54f + 24f * detailProgress)
+        // Keep the app identity row aligned with its icon in both compact and
+        // detail states. Its hit target must not overlap the notification body.
+        val iconTop = dp(54f)
         appIconRect.set(dp(14f), iconTop, dp(28f), iconTop + dp(14f))
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
-        noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, dp(73f + 49f * detailProgress))
-        appLaunchRect.set(dp(8f), dp(45f + 24f * detailProgress), detailTextRight, dp(70f + 24f * detailProgress))
+        appLaunchRect.set(dp(8f), dp(50f), detailTextRight, dp(70f))
+        noticeDetailRect.set(dp(34f), dp(72f), detailTextRight, dp(124f))
         val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
         if (mediaShowcase) {
             val controlY = dp(184f)
