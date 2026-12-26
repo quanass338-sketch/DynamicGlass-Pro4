@@ -219,7 +219,7 @@ class IslandService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass Pro 5.0",
                 NotificationManager.IMPORTANCE_LOW).apply {
-                description = "保持灵动岛悬浮窗服务运行"
+                description = "保持灵动岛活动服务运行"
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -230,7 +230,7 @@ class IslandService : Service() {
         else Notification.Builder(this)
         return builder.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Dynamic Glass Pro 5.0 运行中")
-            .setContentText("点击应用以切换玻璃主题或管理设置")
+            .setContentText("灵动岛活动与媒体状态正在运行")
             .setOngoing(true)
             .build()
     }
