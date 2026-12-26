@@ -1,0 +1,34 @@
+package com.example.dynamicglass
+
+/** Pure transition policy for opt-in battery alerts. */
+object BatteryAlertPolicy {
+    const val PREFS_NAME = "dynamic_glass_prefs"
+    const val KEY_LOW_ENABLED = "battery_alert_low_enabled"
+    const val KEY_FULL_ENABLED = "battery_alert_full_enabled"
+    const val KEY_LOW_THRESHOLD = "battery_alert_low_threshold"
+    const val DEFAULT_LOW_THRESHOLD = 20
+
+    enum class Alert { LOW_BATTERY, FULLY_CHARGED }
+
+    fun evaluate(
+        previous: BatterySnapshot?,
+        next: BatterySnapshot,
+        lowEnabled: Boolean,
+        fullEnabled: Boolean,
+        lowThreshold: Int = DEFAULT_LOW_THRESHOLD
+    ): List<Alert> {
+        if (previous == null) return emptyList()
+        val threshold = lowThreshold.coerceIn(5, 50)
+        return buildList {
+            val enteredLowState = previous.levelPercent > threshold && next.levelPercent <= threshold
+            val unpluggedIntoLowState = previous.charging && !next.charging && next.levelPercent <= threshold
+            if (lowEnabled && !next.charging && (enteredLowState || unpluggedIntoLowState)) {
+                add(Alert.LOW_BATTERY)
+            }
+            if (fullEnabled && next.charging && next.levelPercent >= 100 &&
+                previous.levelPercent < 100) {
+                add(Alert.FULLY_CHARGED)
+            }
+        }
+    }
+}
