@@ -310,6 +310,7 @@ class IslandView(context: Context) : View(context) {
     fun resumeAnimation() {
         if (!isPaused) return
         isPaused = false
+        syncPlaybackStateTransition()
         scheduleAnimationLoop()
         callStateListener()
         invalidate()
