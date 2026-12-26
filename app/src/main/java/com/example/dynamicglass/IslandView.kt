@@ -16,6 +16,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -555,21 +556,50 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    /**
+     * Resolve the physical center camera aperture when the display exposes it.
+     * Samsung hole-punch panels may report no DisplayCutout; retain a conservative
+     * 24dp half-gap in that case so text never crosses the camera center.
+     */
+    private fun cameraSafeHalfWidth(): Float {
+        val fallback = dp(24f)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return fallback
+        val centerX = width / 2
+        val cutout = rootWindowInsets?.displayCutout?.boundingRects
+            ?.filter { kotlin.math.abs(it.centerX() - centerX) <= dp(72f) }
+            ?.maxByOrNull { it.width() * it.height() }
+        return maxOf(fallback, cutout?.width()?.div(2f)?.plus(dp(8f)) ?: fallback)
+    }
+
+    private fun drawCameraSafeText(
+        canvas: Canvas,
+        value: String,
+        startX: Float,
+        endX: Float,
+        baseline: Float,
+        paint: Paint,
+        alpha: Int = 255
+    ) {
+        if (value.isBlank()) return
+        val originalAlpha = paint.alpha
+        val originalAlign = paint.textAlign
+        paint.alpha = alpha.coerceIn(0, 255)
+        paint.textAlign = Paint.Align.LEFT
+        val gap = cameraSafeHalfWidth()
+        val leftWidth = (width / 2f - gap - startX).coerceAtLeast(0f)
+        val rightX = width / 2f + gap
+        val rightWidth = (endX - rightX).coerceAtLeast(0f)
+        val (left, right) = splitTextAroundCamera(value, leftWidth, rightWidth, paint)
+        if (left.isNotEmpty()) canvas.drawText(left, startX, baseline, paint)
+        if (right.isNotEmpty()) canvas.drawText(right, rightX, baseline, paint)
+        paint.alpha = originalAlpha
+        paint.textAlign = originalAlign
+    }
+
     private fun drawCameraSafeActivityLabel(canvas: Canvas, label: String, baseline: Float, alpha: Int, offsetY: Float) {
-        val originalAlpha = textPaint.alpha
-        val originalAlign = textPaint.textAlign
-        textPaint.alpha = alpha.coerceIn(0, 255)
-        textPaint.textAlign = Paint.Align.LEFT
-        val cameraGapHalf = dp(17f)
-        val leftTextX = dp(34f)
-        val leftTextWidth = (width / 2f - cameraGapHalf - leftTextX).coerceAtLeast(0f)
-        val rightTextX = width / 2f + cameraGapHalf
-        val rightTextWidth = (width - dp(14f) - rightTextX).coerceAtLeast(0f)
-        val (leftLabel, rightLabel) = splitTextAroundCamera(label, leftTextWidth, rightTextWidth, textPaint)
-        if (leftLabel.isNotEmpty()) canvas.drawText(leftLabel, leftTextX, baseline + offsetY, textPaint)
-        if (rightLabel.isNotEmpty()) canvas.drawText(rightLabel, rightTextX, baseline + offsetY, textPaint)
-        textPaint.alpha = originalAlpha
-        textPaint.textAlign = originalAlign
+        drawCameraSafeText(
+            canvas, label, dp(34f), width - dp(14f), baseline + offsetY, textPaint, alpha
+        )
     }
 
     private fun drawCollapsed(canvas: Canvas) {
@@ -951,23 +981,19 @@ class IslandView(context: Context) : View(context) {
         textPaint.textSize = dp(11.5f)
         val mediaTextWidth = (prevMediaRect.left - dp(60f)).coerceAtLeast(dp(20f))
         val titleBaseline = dp(20f)
-        // Reserve the top-center camera aperture while drawing the metadata row.
-        // Lower controls/progress and the left-side artwork remain unaffected.
-        val cameraSafeSave = canvas.save()
-        canvas.clipOutRect(
-            width / 2f - dp(17f), 0f,
-            width / 2f + dp(17f), dp(28f)
-        )
+        // Split the metadata around the physical center-camera safe zone.
+        // Clipping alone used to truncate text at the camera instead of
+        // continuing it on the right-hand side.
         val textProgress = albumArtTransitionProgress.coerceIn(0f, 1f)
+        val textEndX = width - dp(14f)
         val oldTitle = previousMediaTitle
         if (!callDominant && oldTitle != null && textProgress < 1f) {
-            textPaint.alpha = (255f * (1f - textProgress)).toInt().coerceIn(0, 255)
-            canvas.drawText(fitText(truncate(oldTitle, 22), mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
-            textPaint.alpha = (255f * textProgress).toInt().coerceIn(0, 255)
-            canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
-            textPaint.alpha = 255
+            drawCameraSafeText(canvas, truncate(oldTitle, 22), dp(50f), textEndX,
+                titleBaseline, textPaint, (255f * (1f - textProgress)).toInt())
+            drawCameraSafeText(canvas, mediaTitle, dp(50f), textEndX,
+                titleBaseline, textPaint, (255f * textProgress).toInt())
         } else {
-            canvas.drawText(fitText(mediaTitle, mediaTextWidth, textPaint), dp(50f), titleBaseline, textPaint)
+            drawCameraSafeText(canvas, mediaTitle, dp(50f), textEndX, titleBaseline, textPaint)
         }
         secondaryPaint.textSize = dp(9.5f)
         val secondaryMediaText = if (isSeekingMedia && MediaBridge.durationMs > 0L) {
@@ -977,19 +1003,14 @@ class IslandView(context: Context) : View(context) {
         }
         val oldArtist = previousMediaArtist
         if (!callDominant && !isSeekingMedia && oldArtist != null && textProgress < 1f) {
-            secondaryPaint.alpha = (255f * (1f - textProgress)).toInt().coerceIn(0, 255)
-            canvas.drawText(fitText(truncate(oldArtist, 25), mediaTextWidth, secondaryPaint),
-                dp(50f), dp(32f), secondaryPaint)
-            secondaryPaint.alpha = (255f * textProgress).toInt().coerceIn(0, 255)
-            canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
-                dp(50f), dp(32f), secondaryPaint)
-            secondaryPaint.alpha = 255
+            drawCameraSafeText(canvas, truncate(oldArtist, 25), dp(50f), textEndX,
+                dp(32f), secondaryPaint, (255f * (1f - textProgress)).toInt())
+            drawCameraSafeText(canvas, secondaryMediaText, dp(50f), textEndX,
+                dp(32f), secondaryPaint, (255f * textProgress).toInt())
         } else {
-            canvas.drawText(fitText(secondaryMediaText, mediaTextWidth, secondaryPaint),
-                dp(50f), dp(32f), secondaryPaint)
+            drawCameraSafeText(canvas, secondaryMediaText, dp(50f), textEndX,
+                dp(32f), secondaryPaint)
         }
-
-        canvas.restoreToCount(cameraSafeSave)
 
         if (!callDominant) {
             val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
