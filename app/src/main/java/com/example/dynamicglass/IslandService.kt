@@ -103,13 +103,7 @@ class IslandService : Service() {
 
     private fun updatePositionIfNeeded() {
         AccessibilityIslandWindow.updatePosition()
-        val view = islandView ?: AccessibilityIslandWindow.view ?: return
-        islandView = view
-        val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
-            .getBoolean("bottom_position", false)
-        val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        val targetY = if (bottom) dp(28) else 0
-        // AccessibilityIslandWindow owns layout params and applies the position.
+        islandView = islandView ?: AccessibilityIslandWindow.view
     }
 
     private fun registerBatteryReceiver() {
@@ -199,7 +193,7 @@ class IslandService : Service() {
             isReceiverRegistered = false
         }
         islandView?.pauseAnimation()
-        AccessibilityIslandWindow.detach()
+        AccessibilityIslandWindow.removeWindow()
         islandView = null
         layoutParams = null
         try {
