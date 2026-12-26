@@ -31,6 +31,7 @@ class IslandService : Service() {
     private var isBatteryReceiverRegistered = false
     private var isPresentationListenersRegistered = false
     private var lastForegroundSignature: String? = null
+    private var lastLiveUpdateSignature: String? = null
     private val presentationListener: () -> Unit = { refreshForegroundPresentation() }
     private val recoveryHandler = Handler(Looper.getMainLooper())
     private var recoveryAttempts = 0
@@ -231,6 +232,7 @@ class IslandService : Service() {
     }
 
     private fun refreshForegroundPresentation() {
+        refreshLiveUpdateNotification()
         val content = resolveFallbackContent()
         val signature = listOf(
             content.first,
@@ -255,7 +257,56 @@ class IslandService : Service() {
         }
     }
 
+    private fun refreshLiveUpdateNotification() {
+        if (Build.VERSION.SDK_INT < 36) return
+        val snapshot = LiveActivityStore.snapshot()
+        if (snapshot == null || !LiveActivityFormatter.isOngoing(snapshot)) {
+            getSystemService(NotificationManager::class.java).cancel(LIVE_UPDATE_NOTIFICATION_ID)
+            lastLiveUpdateSignature = null
+            return
+        }
+        val presentation = LiveActivityFormatter.format(snapshot) ?: return
+        val signature = "${snapshot.packageName}|${snapshot.category}|${snapshot.text}"
+        if (signature == lastLiveUpdateSignature) return
+
+        val openApp = PendingIntent.getActivity(
+            this, LIVE_UPDATE_NOTIFICATION_ID, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = androidx.core.app.NotificationCompat.Builder(this, LIVE_UPDATE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("${presentation.category} · ${presentation.stage}")
+            .setContentText(presentation.detail.ifBlank { presentation.stage })
+            .setStyle(
+                androidx.core.app.NotificationCompat.BigTextStyle()
+                    .bigText(presentation.detail.ifBlank { presentation.stage })
+            )
+            .setContentIntent(openApp)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(presentation.stage.take(7))
+            .build()
+        try {
+            getSystemService(NotificationManager::class.java)
+                .notify(LIVE_UPDATE_NOTIFICATION_ID, notification)
+            lastLiveUpdateSignature = signature
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not post lock-screen Live Update", e)
+        }
+    }
+
     private fun resolveFallbackContent(): Pair<String, String> {
+        val activeSnapshot = LiveActivityStore.snapshot()
+        if (activeSnapshot != null) {
+            val presentation = LiveActivityFormatter.format(activeSnapshot)
+            if (presentation != null) {
+                return ("实时活动 · " + presentation.compactLabel) to
+                    presentation.detail.ifBlank { presentation.stage }
+            }
+        }
         if (isOverlayActive) {
             return "DynamicGlass Pro 5.0 运行中" to "自定义灵动岛正在显示"
         }
@@ -367,6 +418,8 @@ class IslandService : Service() {
         recoveryAttempts = 0
         isRunning = false
         isOverlayActive = false
+        getSystemService(NotificationManager::class.java).cancel(LIVE_UPDATE_NOTIFICATION_ID)
+        lastLiveUpdateSignature = null
         unregisterPresentationListeners()
         QuickActionsHelper.unregisterTorchCallback(this, this)
         CallStateStore.stop()
@@ -463,9 +516,16 @@ class IslandService : Service() {
             ).apply {
                 description = "在电量偏低或充电完成时提醒"
             }
+            val liveUpdateChannel = NotificationChannel(
+                LIVE_UPDATE_CHANNEL_ID, "锁屏实时活动", NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "显示正在进行的导航、打车和配送状态"
+                setShowBadge(false)
+            }
             getSystemService(NotificationManager::class.java).apply {
                 createNotificationChannel(channel)
                 createNotificationChannel(batteryChannel)
+                createNotificationChannel(liveUpdateChannel)
             }
         }
     }
@@ -561,6 +621,8 @@ class IslandService : Service() {
         const val ACTION_TIMER_TOGGLE = "com.example.dynamicglass.ACTION_TIMER_TOGGLE"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val BATTERY_ALERT_CHANNEL_ID = "dynamic_glass_battery_alerts"
+        private const val LIVE_UPDATE_CHANNEL_ID = "dynamic_glass_live_updates"
+        private const val LIVE_UPDATE_NOTIFICATION_ID = 7002
         private const val BATTERY_ALERT_NOTIFICATION_ID = 7300
         private const val NOTIFICATION_ID = 7001
         private const val MAX_RECOVERY_ATTEMPTS = 3
