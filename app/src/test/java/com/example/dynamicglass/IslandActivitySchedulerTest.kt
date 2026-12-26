@@ -55,6 +55,25 @@ class IslandActivitySchedulerTest {
     }
 
     @Test
+    fun endedCallReleasesPriorityToUnderlyingLiveActivityOrMedia() {
+        // CallStateStore's ENDED marker expires to IDLE; the next scheduler pass
+        // must reveal the still-active activity instead of leaving a call shell.
+        assertEquals(IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+            resolve(live = true, playing = true, notification = true))
+        assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            resolve(playing = true, notification = true))
+    }
+
+    @Test
+    fun stoppedMediaDoesNotClaimPausedMediaPriority() {
+        // MediaBridge reports hasPausedSession=false for STOPPED/NONE sessions.
+        assertEquals(IslandActivityScheduler.Activity.BATTERY,
+            resolve(battery = true, paused = false))
+        assertEquals(IslandActivityScheduler.Activity.IDLE,
+            resolve(paused = false))
+    }
+
+    @Test
     fun playingMediaWinsOverNoticeAndPausedMedia() {
         assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA,
             resolve(playing = true, notification = true, paused = true, battery = true))
