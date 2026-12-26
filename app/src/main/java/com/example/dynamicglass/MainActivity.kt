@@ -133,7 +133,7 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText\n通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
+            text = "服务：${if (running) "运行中" else "未运行"}  |  无障碍窗口：${if (accessibilityEnabled) "已开启" else "未开启"}  |  通知：$noticeText\n通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
             // Green means the core notification path and optional live-activity
             // reader are both ready; do not show a fully-ready state prematurely.
             setTextColor(if (running && noticeEnabled && noticeConnected) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
