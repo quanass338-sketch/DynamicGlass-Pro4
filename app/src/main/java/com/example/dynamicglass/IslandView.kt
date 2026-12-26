@@ -152,6 +152,8 @@ class IslandView(context: Context) : View(context) {
     private var specialMotionProgress = 1f
     private var specialMotionAnimator: ValueAnimator? = null
     private var lastSpecialIdentity: String? = null
+    private var specialMotionGeneration = 0L
+    private var liveActivityTransitionGeneration = 0L
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
@@ -297,7 +299,10 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator?.cancel()
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
+        liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
+        liveActivityTransitionAnimator = null
+        specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
         albumArtTransitionAnimator = null
@@ -313,9 +318,13 @@ class IslandView(context: Context) : View(context) {
     fun pauseAnimation() {
         isPaused = true
         handler.removeCallbacks(animRunnable)
+        specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
         lastSpecialIdentity = null
+        liveActivityTransitionGeneration++
+        liveActivityTransitionAnimator?.cancel()
+        liveActivityTransitionAnimator = null
     }
 
     fun resumeAnimation() {
@@ -547,8 +556,10 @@ class IslandView(context: Context) : View(context) {
         if (identity == lastLiveActivityIdentity) return
         lastLiveActivityIdentity = identity
         liveActivityTransitionAnimator?.cancel()
+        val generation = ++liveActivityTransitionGeneration
         liveActivityTransitionProgress = if (identity == null) 1f else 0f
         if (identity == null) {
+            liveActivityTransitionAnimator = null
             invalidate()
             return
         }
@@ -556,6 +567,7 @@ class IslandView(context: Context) : View(context) {
             duration = 260L
             interpolator = DecelerateInterpolator()
             addUpdateListener {
+                if (generation != liveActivityTransitionGeneration) return@addUpdateListener
                 liveActivityTransitionProgress = it.animatedValue as Float
                 invalidate()
             }
@@ -571,21 +583,16 @@ class IslandView(context: Context) : View(context) {
         // rapidly changing payload text (ETA, track title, notification body).
         // This prevents a live activity or media title refresh from restarting
         // the capsule entrance animation on every update.
-        val identity = when (activity) {
-            IslandActivityScheduler.Activity.CALL -> "CALL:${CallStateStore.state}"
-            IslandActivityScheduler.Activity.OTP -> "OTP"
-            IslandActivityScheduler.Activity.BATTERY -> "BATTERY:${battery?.charging}"
-            IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE"
-            IslandActivityScheduler.Activity.PLAYING_MEDIA -> "PLAYING_MEDIA"
-            IslandActivityScheduler.Activity.PAUSED_MEDIA -> "PAUSED_MEDIA"
-            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> "LIVE_ACTIVITY"
-            IslandActivityScheduler.Activity.TIMER -> "TIMER"
-            IslandActivityScheduler.Activity.IDLE -> "IDLE"
-        }
+        val identity = IslandActivityTransitionPolicy.identity(
+            activity = activity,
+            callState = CallStateStore.state.name,
+            batteryCharging = battery?.charging
+        )
         if (identity == lastSpecialIdentity) return
         lastSpecialIdentity = identity
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
+        val generation = ++specialMotionGeneration
         specialMotionProgress = 0f
         if (!isAttachedToWindow || isPaused) {
             specialMotionProgress = 1f
@@ -602,6 +609,7 @@ class IslandView(context: Context) : View(context) {
                 repeatMode = ValueAnimator.REVERSE
             }
             addUpdateListener { animator ->
+                if (generation != specialMotionGeneration) return@addUpdateListener
                 specialMotionProgress = animator.animatedValue as Float
                 invalidate()
             }
