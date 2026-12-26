@@ -12,6 +12,8 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.util.Log
 import android.view.Gravity
@@ -25,6 +27,7 @@ class IslandService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -34,16 +37,22 @@ class IslandService : Service() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val km = keyguardManager ?: return
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    mainHandler.removeCallbacksAndMessages(null)
                     islandView?.visibility = View.GONE
                     islandView?.pauseAnimation()
                 }
-                Intent.ACTION_SCREEN_ON -> if (!km.isKeyguardLocked) {
-                    restoreIslandWindow()
+                Intent.ACTION_SCREEN_ON -> {
+                    // One UI may still be rebuilding the display/overlay surfaces
+                    // when SCREEN_ON is delivered. Retry after the keyguard settles.
+                    mainHandler.postDelayed({
+                        if (keyguardManager?.isKeyguardLocked != true) restoreIslandWindow()
+                    }, SCREEN_WAKE_RESTORE_DELAY_MS)
                 }
-                Intent.ACTION_USER_PRESENT -> restoreIslandWindow()
+                Intent.ACTION_USER_PRESENT -> {
+                    mainHandler.postDelayed({ restoreIslandWindow() }, USER_PRESENT_RESTORE_DELAY_MS)
+                }
             }
         }
     }
@@ -76,7 +85,19 @@ class IslandService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         CallStateStore.start(this)
-        if (islandView == null) {
+        // A non-null reference can still point to a window detached by the
+        // display power transition. Always reconcile against the accessibility host.
+        AccessibilityIslandWindow.ensureAttached()
+        val hosted = AccessibilityIslandWindow.view
+        if (hosted != null) {
+            islandView = hosted
+            updatePositionIfNeeded()
+            hosted.refreshConfig()
+            if (keyguardManager?.isKeyguardLocked != true) {
+                hosted.visibility = View.VISIBLE
+                hosted.resumeAnimation()
+            }
+        } else {
             val shown = showIsland()
             isRunning = shown
             if (!shown) {
@@ -84,9 +105,6 @@ class IslandService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-        } else {
-            updatePositionIfNeeded()
-            islandView?.refreshConfig()
         }
         return START_STICKY
     }
@@ -98,8 +116,9 @@ class IslandService : Service() {
     }
 
     private fun updatePositionIfNeeded() {
+        AccessibilityIslandWindow.ensureAttached()
         AccessibilityIslandWindow.updatePosition()
-        islandView = islandView ?: AccessibilityIslandWindow.view
+        islandView = AccessibilityIslandWindow.view
     }
 
     /**
@@ -209,6 +228,7 @@ class IslandService : Service() {
             catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
             isReceiverRegistered = false
         }
+        mainHandler.removeCallbacksAndMessages(null)
         islandView?.pauseAnimation()
         AccessibilityIslandWindow.removeWindow()
         islandView = null
@@ -257,6 +277,8 @@ class IslandService : Service() {
         const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
+        private const val SCREEN_WAKE_RESTORE_DELAY_MS = 650L
+        private const val USER_PRESENT_RESTORE_DELAY_MS = 250L
         @Volatile private var instance: IslandService? = null
         fun onAccessibilityWindowAttached(view: IslandView?) {
             instance?.attachAccessibilityWindow(view)
