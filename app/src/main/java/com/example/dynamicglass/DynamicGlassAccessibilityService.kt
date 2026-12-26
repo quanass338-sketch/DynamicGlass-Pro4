@@ -93,7 +93,7 @@ object AccessibilityIslandWindow {
 
     @Synchronized
     fun attach(service: DynamicGlassAccessibilityService) {
-        if (view != null && owner === service) return
+        if (view != null && owner === service && view?.isAttachedToWindow == true) return
         detach()
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val island = IslandView(service)
@@ -126,7 +126,13 @@ object AccessibilityIslandWindow {
     @Synchronized
     fun ensureAttached() {
         val service = owner ?: return
-        if (view == null) attach(service)
+        if (view?.isAttachedToWindow != true) {
+            // The system may detach accessibility overlays across display sleep.
+            // Drop the stale reference and recreate the window with the live service token.
+            view = null
+            params = null
+            attach(service)
+        }
     }
 
     @Synchronized
