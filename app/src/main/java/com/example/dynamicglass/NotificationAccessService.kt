@@ -17,7 +17,6 @@ class NotificationAccessService : NotificationListenerService() {
     private val lifecycleLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaEmptyClearGeneration = 0L
-    private companion object { const val EMPTY_MEDIA_SESSION_GRACE_MS = 2_500L }
 
     @Volatile
     private var listenerConnected = false
@@ -252,5 +251,8 @@ class NotificationAccessService : NotificationListenerService() {
         )
     }
 
-    companion object { private const val TAG = "DynamicGlass-Listener" }
+    companion object {
+        private const val TAG = "DynamicGlass-Listener"
+        private const val EMPTY_MEDIA_SESSION_GRACE_MS = 2_500L
+    }
 }
