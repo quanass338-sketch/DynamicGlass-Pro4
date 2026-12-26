@@ -67,6 +67,7 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         AccessibilityIslandWindow.detach()
+        IslandService.stopForAccessibilityUnavailable()
         LiveActivityStore.clear()
         super.onDestroy()
     }
