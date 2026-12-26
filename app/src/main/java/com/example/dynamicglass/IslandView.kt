@@ -638,7 +638,7 @@ class IslandView(context: Context) : View(context) {
      * Playback-position callbacks therefore cannot restart the animation.
      */
     private fun mediaTextIdentity(): String =
-        "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+        "${MediaBridge.mediaId}|${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
 
     private fun syncAlbumArtTransition() {
         val next = MediaBridge.albumArt
