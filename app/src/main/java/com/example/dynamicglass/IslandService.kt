@@ -244,6 +244,9 @@ class IslandService : Service() {
         fun onAccessibilityWindowAttached(view: IslandView?) {
             instance?.attachAccessibilityWindow(view)
         }
+        fun stopForAccessibilityUnavailable() {
+            instance?.stopSelf()
+        }
         @Volatile var isRunning: Boolean = false
             private set
     }
