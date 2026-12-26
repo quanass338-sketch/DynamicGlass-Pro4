@@ -3,6 +3,10 @@ package com.example.dynamicglass
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import java.io.File
+import java.security.MessageDigest
 import android.net.Uri
 import android.os.Build
 import android.text.InputType
@@ -24,6 +28,8 @@ import android.widget.Toast
  */
 object SupportCenter {
     private const val REPO = "https://github.com/quanass338-sketch/DynamicGlass-Pro4"
+    const val APK_PICK_REQUEST = 7412
+    private const val MAX_APK_BYTES = 512L * 1024L * 1024L
 
     private fun dp(activity: Activity, value: Int): Int =
         (value * activity.resources.displayMetrics.density).toInt()
@@ -146,6 +152,142 @@ object SupportCenter {
         dialog.show()
     }
 
+    /**
+     * Select an APK locally and verify its package identity and signing
+     * certificate against the currently installed DynamicGlass build.
+     * This is fully offline. It does not install or execute the selected APK.
+     */
+    fun chooseApkForVerification(activity: Activity) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/vnd.android.package-archive"
+        }
+        try {
+            activity.startActivityForResult(intent, APK_PICK_REQUEST)
+        } catch (_: Exception) {
+            Toast.makeText(activity, "无法打开文件选择器", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun handleApkSelection(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != APK_PICK_REQUEST || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        val progress = AlertDialog.Builder(activity)
+            .setTitle("APK 签名校验")
+            .setMessage("正在读取 APK 并验证签名……")
+            .setCancelable(false)
+            .create()
+        progress.show()
+        Thread {
+            val result = verifyApk(activity, uri)
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                progress.dismiss()
+                AlertDialog.Builder(activity)
+                    .setTitle(result.title)
+                    .setMessage(result.message)
+                    .setPositiveButton("确定", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private data class VerificationResult(val title: String, val message: String)
+
+    private fun certificateFingerprints(signers: Array<android.content.pm.Signature>): Set<String> =
+        signers.map { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { "%02X".format(it) }
+        }.toSet()
+
+    private fun verifyApk(activity: Activity, uri: Uri): VerificationResult {
+        val temp = File.createTempFile("dynamicglass-apk-", ".apk", activity.cacheDir)
+        try {
+            var total = 0L
+            val digest = MessageDigest.getInstance("SHA-256")
+            val input = activity.contentResolver.openInputStream(uri)
+                ?: return VerificationResult("无法读取文件", "系统未能打开所选 APK。")
+            input.use { source ->
+                temp.outputStream().use { target ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_APK_BYTES) {
+                            return VerificationResult("文件过大", "当前仅支持不超过 512 MB 的单个 APK 文件。")
+                        }
+                        digest.update(buffer, 0, count)
+                        target.write(buffer, 0, count)
+                    }
+                }
+            }
+            if (total == 0L) return VerificationResult("空文件", "所选文件没有内容。")
+
+            @Suppress("DEPRECATION")
+            val archive = activity.packageManager.getPackageArchiveInfo(
+                temp.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            ) ?: return VerificationResult("签名校验失败", "文件不是可识别的 APK，或 APK 结构已损坏。")
+
+            val packageName = archive.packageName ?: "未知"
+            if (packageName != activity.packageName) {
+                return VerificationResult(
+                    "应用包名不匹配",
+                    "所选 APK：$packageName\n本应用：${activity.packageName}\n\n为避免误装其他应用，未通过校验。"
+                )
+            }
+
+            val archiveSigning = archive.signingInfo
+                ?: return VerificationResult("无法确认签名", "APK 未提供可读取的签名信息。")
+            val archiveSigners = archiveSigning.apkContentsSigners
+                ?: return VerificationResult("无法确认签名", "无法读取 APK 内容签名证书。")
+            if (archiveSigners.isEmpty()) {
+                return VerificationResult("签名缺失", "所选 APK 没有有效的签名证书。")
+            }
+
+            @Suppress("DEPRECATION")
+            val installed = activity.packageManager.getPackageInfo(
+                activity.packageName,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            val installedSigners = installed.signingInfo?.apkContentsSigners
+                ?: return VerificationResult("无法比较签名", "无法读取当前已安装版本的签名证书。")
+
+            val selectedFingerprints = certificateFingerprints(archiveSigners)
+            val installedFingerprints = certificateFingerprints(installedSigners)
+            val sameSigner = selectedFingerprints == installedFingerprints
+            val sha256 = digest.digest().joinToString("") { "%02X".format(it) }
+            val certList = selectedFingerprints.joinToString("\n") { it.chunked(2).joinToString(":") }
+
+            val message = buildString {
+                append("文件 SHA-256：\n").append(sha256.chunked(2).joinToString(":"))
+                append("\n\n包名：").append(packageName)
+                append("\nAPK 版本：").append(archive.versionName ?: "未知")
+                append("\n签名证书 SHA-256：\n").append(certList)
+                append("\n\n")
+                if (sameSigner) {
+                    append("结果：签名与当前已安装版本一致。\n")
+                    append("这说明该 APK 使用相同签名证书，可用于验证发布者密钥连续性；仍需核对下载来源和版本。")
+                } else {
+                    append("结果：签名与当前已安装版本不一致。\n")
+                    append("不要将此结果视为可信更新。若这是 CI Debug APK，临时调试密钥可能不同；正式发布应使用固定 Release 密钥。")
+                }
+            }
+            return VerificationResult(
+                if (sameSigner) "签名一致" else "签名不一致",
+                message
+            )
+        } catch (e: SecurityException) {
+            return VerificationResult("读取权限不足", "系统拒绝读取所选文件：${e.message ?: "无详细信息"}")
+        } catch (e: Exception) {
+            return VerificationResult("校验失败", "无法完成 APK 校验：${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            temp.delete()
+        }
+    }
+
     fun showDownloads(activity: Activity) {
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -167,11 +309,12 @@ object SupportCenter {
         fun action(label: String, url: String) {
             val button = android.widget.Button(activity).apply {
                 text = label
-                setOnClickListener { open(activity, Uri.parse(url)) }
+                setOnClickListener {\n                    if (url == "dynamicglass-internal://verify-apk") chooseApkForVerification(activity)\n                    else open(activity, Uri.parse(url))\n                }
             }
             content.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         action("下载最新正式版 APK", "$REPO/releases/latest")
+        action("选择本地 APK 并校验签名", "dynamicglass-internal://verify-apk")
         action("查看全部历史版本", "$REPO/releases")
         action("查看测试版构建（Actions）", "$REPO/actions")
         action("查看源代码", "$REPO/tree/pro-5.0-dev")
