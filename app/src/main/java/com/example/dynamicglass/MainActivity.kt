@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -123,9 +122,9 @@ class MainActivity : Activity() {
     private fun updateStatusViews() {
         val noticeEnabled = isNotificationListenerEnabled()
         val noticeConnected = NotificationStore.isPermissionGranted
+        val accessibilityEnabled = isAccessibilityServiceEnabled()
         val running = IslandService.isRunning && accessibilityEnabled
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        val accessibilityEnabled = isAccessibilityServiceEnabled()
         val currentTheme = GlassTheme.getCurrent(this)
         val isBottom = prefs.getBoolean("bottom_position", false)
         val noticeText = when {
