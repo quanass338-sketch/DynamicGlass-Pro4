@@ -13,7 +13,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.drawable.AnimatedVectorDrawable
+import com.example.dynamicglass.animation.IslandAnimationController
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -40,14 +40,7 @@ import kotlin.math.sin
 class IslandView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
-    private val ringingCallDrawable: AnimatedVectorDrawable? by lazy {
-        (resources.getDrawable(R.drawable.dg_avd_call_pulse, context.theme) as? AnimatedVectorDrawable)
-            ?.also { it.callback = this }
-    }
-    private val otpPulseDrawable: AnimatedVectorDrawable? by lazy {
-        (resources.getDrawable(R.drawable.dg_avd_otp_pulse, context.theme) as? AnimatedVectorDrawable)
-            ?.also { it.callback = this }
-    }
+    private val animationController by lazy { IslandAnimationController(context, this) }
 
     private var expanded = false
     private var expansionProgress = 0f
@@ -316,8 +309,7 @@ class IslandView(context: Context) : View(context) {
         CallStateStore.removeListener(callStateListener)
         LiveActivityStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
-        ringingCallDrawable?.stop()
-        otpPulseDrawable?.stop()
+        animationController.stopAll()
         val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
         detachedTransition?.cancel()
@@ -349,8 +341,7 @@ class IslandView(context: Context) : View(context) {
 
     fun pauseAnimation() {
         isPaused = true
-        ringingCallDrawable?.stop()
-        otpPulseDrawable?.stop()
+        animationController.stopAll()
         handler.removeCallbacks(animRunnable)
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
@@ -710,22 +701,16 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun syncCallPulseAnimation() {
-        val drawable = ringingCallDrawable ?: return
-        if (isAttachedToWindow && !isPaused && CallStateStore.state == CallStateStore.State.RINGING) {
-            if (!drawable.isRunning) drawable.start()
-        } else if (drawable.isRunning) {
-            drawable.stop()
-        }
+        animationController.sync(
+            callRinging = CallStateStore.state == CallStateStore.State.RINGING,
+            otpActive = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.OTP,
+            attached = isAttachedToWindow,
+            paused = isPaused
+        )
     }
 
     private fun syncOtpPulseAnimation() {
-        val drawable = otpPulseDrawable ?: return
-        if (isAttachedToWindow && !isPaused &&
-            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.OTP) {
-            if (!drawable.isRunning) drawable.start()
-        } else if (drawable.isRunning) {
-            drawable.stop()
-        }
+        syncCallPulseAnimation()
     }
 
     private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
@@ -746,15 +731,7 @@ class IslandView(context: Context) : View(context) {
                     accentPaint.alpha = ((1f - progress) * 150f).toInt().coerceIn(0, 150)
                     canvas.drawCircle(x, centerY, dp(5f + 7f * progress), accentPaint)
                     accentPaint.alpha = previousAlpha
-                    val drawable = ringingCallDrawable
-                    if (drawable != null) {
-                        val size = dp(16f).toInt()
-                        drawable.setBounds(
-                            (x - size / 2f).toInt(), (centerY - size / 2f).toInt(),
-                            (x + size / 2f).toInt(), (centerY + size / 2f).toInt()
-                        )
-                        drawable.draw(canvas)
-                    } else {
+                    if (!animationController.drawCall(canvas, x, centerY, dp(16f).toInt())) {
                         drawVectorIndicator(canvas, R.drawable.dg_ic_call, x, centerY, 16f)
                     }
                 } else {
@@ -770,15 +747,7 @@ class IslandView(context: Context) : View(context) {
                 drawVectorIndicator(canvas, icon, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.OTP -> {
-                val drawable = otpPulseDrawable
-                if (drawable != null) {
-                    val size = dp(16f).toInt()
-                    drawable.setBounds(
-                        (x - size / 2f).toInt(), (centerY - size / 2f).toInt(),
-                        (x + size / 2f).toInt(), (centerY + size / 2f).toInt()
-                    )
-                    drawable.draw(canvas)
-                } else {
+                if (!animationController.drawOtp(canvas, x, centerY, dp(16f).toInt())) {
                     drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
                 }
             }
