@@ -178,7 +178,12 @@ class IslandService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            // Keep the overlay touchable while allowing touches outside its bounds
+            // to reach the underlying app. Explicit NOT_TOUCH_MODAL avoids OEM
+            // differences in the implied flag behavior of NOT_FOCUSABLE.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
