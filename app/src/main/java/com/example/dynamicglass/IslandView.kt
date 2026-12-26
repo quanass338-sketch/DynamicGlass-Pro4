@@ -13,14 +13,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Toast
@@ -271,27 +269,8 @@ class IslandView(context: Context) : View(context) {
         return true
     }
 
-    private val touchRegionListener = ViewTreeObserver.OnComputeInternalInsetsListener { info ->
-        if (width > 0 && height > 0) {
-            // Reserve the top edge for the system notification-shade gesture.
-            // The overlay remains interactive below the status-bar swipe strip.
-            val topGestureInset = dp(24f).toInt().coerceAtMost(height)
-            val touchPath = Path().apply {
-                addRoundRect(
-                    RectF(0f, topGestureInset.toFloat(), width.toFloat(), height.toFloat()),
-                    dp(28f), dp(28f), Path.Direction.CW
-                )
-            }
-            val clip = Region(0, 0, width, height)
-            val touchRegion = Region().apply { setPath(touchPath, clip) }
-            info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
-            info.touchableRegion.set(touchRegion)
-        }
-    }
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewTreeObserver.addOnComputeInternalInsetsListener(touchRegionListener)
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
         BatteryStatusStore.addListener(stateUpdateListener)
@@ -303,9 +282,6 @@ class IslandView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        if (viewTreeObserver.isAlive) {
-            viewTreeObserver.removeOnComputeInternalInsetsListener(touchRegionListener)
-        }
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
