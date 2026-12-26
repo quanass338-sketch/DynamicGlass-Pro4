@@ -675,6 +675,22 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.OTP -> {
                 drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
             }
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA -> {
+                drawVectorIndicator(canvas, R.drawable.dg_ic_media, x, centerY, 16f)
+            }
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY -> {
+                val category = LiveActivityFormatter.format(LiveActivityStore.snapshot())
+                    ?.category.orEmpty().lowercase()
+                val icon = when {
+                    listOf("导航", "地图", "navigation", "map", "route").any(category::contains) ->
+                        R.drawable.dg_ic_navigation
+                    listOf("外卖", "配送", "打车", "订单", "骑行", "delivery", "ride", "order", "food").any(category::contains) ->
+                        R.drawable.dg_ic_delivery
+                    else -> R.drawable.dg_ic_delivery
+                }
+                drawVectorIndicator(canvas, icon, x, centerY, 16f)
+            }
             else -> canvas.drawCircle(x, centerY, dp(4f), accentPaint)
         }
         canvas.restoreToCount(save)
