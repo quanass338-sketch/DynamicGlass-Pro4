@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import java.io.File
 import java.security.MessageDigest
-import android.net.Uri
 import android.os.Build
 import android.text.InputType
 import android.view.ViewGroup
@@ -320,7 +319,10 @@ object SupportCenter {
         fun action(label: String, url: String) {
             val button = android.widget.Button(activity).apply {
                 text = label
-                setOnClickListener {\n                    if (url == "dynamicglass-internal://verify-apk") chooseApkForVerification(activity)\n                    else open(activity, Uri.parse(url))\n                }
+                setOnClickListener {
+                    if (url == "dynamicglass-internal://verify-apk") chooseApkForVerification(activity)
+                    else open(activity, Uri.parse(url))
+                }
             }
             content.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
