@@ -36,6 +36,8 @@ object MediaBridge {
         private set
     @Volatile var artist = ""
         private set
+    @Volatile var mediaId = ""
+        private set
     @Volatile var isPlaying = false
         private set
     @Volatile var playbackStateCode = PlaybackState.STATE_NONE
@@ -170,6 +172,7 @@ object MediaBridge {
             pendingSeek.clear()
             title = "未在播放"
             artist = ""
+            mediaId = ""
             durationMs = 0L
             albumArt = null
             lastRawArtRef = null
@@ -180,19 +183,21 @@ object MediaBridge {
         val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val rawArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         val nextTitle = rawTitle.ifBlank { "未知曲目" }
+        val nextMediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
         val nextDuration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
-        if (title != nextTitle || artist != rawArtist || durationMs != nextDuration) {
+        if (title != nextTitle || artist != rawArtist || mediaId != nextMediaId || durationMs != nextDuration) {
             // A pending seek belongs to the previous track, never carry it forward.
             pendingSeek.clear()
         }
         title = nextTitle
         artist = rawArtist
+        mediaId = nextMediaId
         durationMs = nextDuration
         val rawArt = try {
             metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
         } catch (_: Exception) { null }
-        albumArt = getOrScaleBitmap(rawArt, "$title|$artist|$durationMs")
+        albumArt = getOrScaleBitmap(rawArt, "$mediaId|$title|$artist|$durationMs")
     }
 
     private fun updatePlaybackState(state: PlaybackState?) {
@@ -311,6 +316,7 @@ object MediaBridge {
         cachedScaledArt = null
         title = "未在播放"
         artist = ""
+        mediaId = ""
         isPlaying = false
         playbackStateCode = PlaybackState.STATE_NONE
         durationMs = 0L
