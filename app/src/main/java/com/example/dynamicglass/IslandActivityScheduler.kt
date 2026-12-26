@@ -19,7 +19,7 @@ object IslandActivityScheduler {
             hasLiveActivity = LiveActivityStore.snapshot() != null,
             hasPlayingMedia = hasMediaSession && MediaBridge.isPlaying,
             hasNotification = notice != null,
-            hasPausedMedia = hasMediaSession,
+            hasPausedMedia = MediaBridge.hasPausedSession,
             hasBattery = BatteryStatusStore.snapshot() != null
         )
     }
