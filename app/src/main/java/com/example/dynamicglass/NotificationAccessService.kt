@@ -7,12 +7,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 
 class NotificationAccessService : NotificationListenerService() {
     private val lifecycleLock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var mediaEmptyClearGeneration = 0L
+    private companion object { const val EMPTY_MEDIA_SESSION_GRACE_MS = 2_500L }
 
     @Volatile
     private var listenerConnected = false
@@ -102,7 +107,27 @@ class NotificationAccessService : NotificationListenerService() {
                     lifecycleGeneration == requestState.first &&
                     mediaRefreshGate.isCurrent(requestState.second)
                 ) {
-                    MediaBridge.attach(active)
+                    if (active != null) {
+                        // A non-empty snapshot supersedes any pending empty-session cleanup.
+                        mediaEmptyClearGeneration++
+                        MediaBridge.attach(active)
+                    } else {
+                        // MediaSessionManager can briefly return an empty snapshot while a
+                        // player is transitioning/re-publishing its session. Do not make the
+                        // island disappear on that transient read; confirm emptiness first.
+                        val clearGeneration = ++mediaEmptyClearGeneration
+                        val lifecycle = requestState.first
+                        mainHandler.postDelayed({
+                            synchronized(lifecycleLock) {
+                                if (listenerConnected &&
+                                    lifecycleGeneration == lifecycle &&
+                                    mediaEmptyClearGeneration == clearGeneration
+                                ) {
+                                    MediaBridge.attach(null)
+                                }
+                            }
+                        }, EMPTY_MEDIA_SESSION_GRACE_MS)
+                    }
                 }
             }
         } catch (e: SecurityException) {
