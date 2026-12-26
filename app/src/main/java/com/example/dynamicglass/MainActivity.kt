@@ -253,22 +253,14 @@ class MainActivity : Activity() {
         // Android 15+ enforces edge-to-edge for modern target SDKs. Reserve
         // system-bar space explicitly so the first and last controls remain usable.
         scroll.setOnApplyWindowInsetsListener { _, insets ->
-            val topInset: Int
-            val bottomInset: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(
-                    android.view.WindowInsets.Type.statusBars() or
-                        android.view.WindowInsets.Type.navigationBars()
-                )
-                topInset = bars.top
-                bottomInset = bars.bottom
-            } else {
-                @Suppress("DEPRECATION")
-                run {
-                    topInset = insets.systemWindowInsetTop
-                    bottomInset = insets.systemWindowInsetBottom
-                }
-            }
+            @Suppress("DEPRECATION")
+            val topInset = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(android.view.WindowInsets.Type.statusBars()).top
+            } else insets.systemWindowInsetTop
+            @Suppress("DEPRECATION")
+            val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            } else insets.systemWindowInsetBottom
             root.setPadding(dp(18), dp(24) + topInset, dp(18), dp(32) + bottomInset)
             insets
         }
