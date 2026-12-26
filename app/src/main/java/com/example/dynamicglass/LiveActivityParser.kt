@@ -55,7 +55,7 @@ object LiveActivityParser {
     }
 
     private fun parseRide(tokens: List<String>, all: String): LiveActivityContent {
-        val driver = find(all, listOf("司机[:： ]*[^·]{1,16}"))
+        val driver = find(all, listOf("司机[:：]\\s*[^·]{1,16}"))
             ?.takeIf { it.length <= 22 }
         val plate = find(all, listOf("[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,6}"))
         val status = find(all, listOf(
