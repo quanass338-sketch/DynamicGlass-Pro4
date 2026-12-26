@@ -586,17 +586,36 @@ class IslandService : Service() {
         if (!isOverlayActive && hasMediaPresentation) {
             MediaBridge.albumArt?.takeIf { !it.isRecycled }?.let { builder.setLargeIcon(it) }
             if (MediaBridge.artist.isNotBlank()) builder.setSubText(MediaBridge.artist)
-            if (MediaBridge.canSkipPrev) builder.addAction(
-                mediaAction(android.R.drawable.ic_media_previous, "上一首", ACTION_MEDIA_PREVIOUS, 7201)
-            )
+            val compactActionIndexes = ArrayList<Int>(3)
+            if (MediaBridge.canSkipPrev) {
+                compactActionIndexes.add(compactActionIndexes.size)
+                builder.addAction(
+                    mediaAction(android.R.drawable.ic_media_previous, "上一首", ACTION_MEDIA_PREVIOUS, 7201)
+                )
+            }
             if (MediaBridge.isPlaying && MediaBridge.canPause || !MediaBridge.isPlaying && MediaBridge.canPlay) {
                 val label = if (MediaBridge.isPlaying) "暂停" else "播放"
                 val icon = if (MediaBridge.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                compactActionIndexes.add(compactActionIndexes.size)
                 builder.addAction(mediaAction(icon, label, ACTION_MEDIA_TOGGLE, 7202))
             }
-            if (MediaBridge.canSkipNext) builder.addAction(
-                mediaAction(android.R.drawable.ic_media_next, "下一首", ACTION_MEDIA_NEXT, 7203)
-            )
+            if (MediaBridge.canSkipNext) {
+                compactActionIndexes.add(compactActionIndexes.size)
+                builder.addAction(
+                    mediaAction(android.R.drawable.ic_media_next, "下一首", ACTION_MEDIA_NEXT, 7203)
+                )
+            }
+            val sessionToken = MediaBridge.controller?.sessionToken
+            if (sessionToken != null) {
+                val mediaStyle = Notification.MediaStyle()
+                    .setMediaSession(sessionToken)
+                if (compactActionIndexes.isNotEmpty()) {
+                    mediaStyle.setShowActionsInCompactView(*compactActionIndexes.toIntArray())
+                }
+                builder.setStyle(mediaStyle)
+            } else {
+                Log.w(TAG, "Active media controller has no session token; keeping standard notification style")
+            }
         } else if (!isOverlayActive && (TimerStore.state == TimerStore.State.RUNNING || TimerStore.state == TimerStore.State.PAUSED)) {
             val running = TimerStore.state == TimerStore.State.RUNNING
             builder.addAction(
