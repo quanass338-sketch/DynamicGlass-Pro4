@@ -13,7 +13,6 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -55,18 +54,13 @@ class IslandService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         isRunning = false
         createNotificationChannel()
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
-            stopSelf()
-            return
-        }
-        if (!Settings.canDrawOverlays(this)) {
-            Log.w(TAG, "Overlay permission missing during onCreate")
-            cleanupResources()
             stopSelf()
             return
         }
@@ -85,12 +79,6 @@ class IslandService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.canDrawOverlays(this)) {
-            Log.w(TAG, "Overlay permission revoked, cleaning up")
-            cleanupResources()
-            stopSelf()
-            return START_NOT_STICKY
-        }
         CallStateStore.start(this)
         if (islandView == null) {
             val shown = showIsland()
@@ -114,6 +102,7 @@ class IslandService : Service() {
     }
 
     private fun updatePositionIfNeeded() {
+        AccessibilityIslandWindow.updatePosition()
         val wm = windowManager ?: return
         val view = islandView ?: return
         val params = layoutParams ?: return
@@ -167,51 +156,36 @@ class IslandService : Service() {
 
     private fun showIsland(): Boolean {
         if (islandView != null) return true
-        val wm = windowManager ?: return false
-        if (!Settings.canDrawOverlays(this)) return false
-        val view = IslandView(this)
-        @Suppress("DEPRECATION")
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
-            // Keep the overlay touchable while allowing touches outside its bounds
-            // to reach the underlying app. Explicit NOT_TOUCH_MODAL avoids OEM
-            // differences in the implied flag behavior of NOT_FOCUSABLE.
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            // A stable window title makes this overlay identifiable in system
-            // diagnostics and OEM window-management reports.
-            setTitle("DynamicGlass Pro 5.0 Island")
-            val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
-                .getBoolean("bottom_position", false)
-            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            // The collapsed island must sit at the physical top edge so its
-            // opaque black capsule can surround the centered selfie-camera cutout.
-            y = if (bottom) dp(28) else 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        // The AccessibilityService owns TYPE_ACCESSIBILITY_OVERLAY and may connect
+        // after this foreground coordinator starts. Keep the coordinator alive
+        // while waiting; onServiceConnected will attach the view.
+        val accessibilityServiceEnabled = try {
+            val enabled = android.provider.Settings.Secure.getString(
+                contentResolver,
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty()
+            val target = android.content.ComponentName(
+                this, DynamicGlassAccessibilityService::class.java
+            ).flattenToString()
+            enabled.split(':').any { it.equals(target, ignoreCase = true) }
+        } catch (_: Exception) { false }
+
+        if (accessibilityServiceEnabled) {
+            val hosted = AccessibilityIslandWindow.view
+            if (hosted != null) {
+                islandView = hosted
+                return true
             }
         }
-        return try {
-            wm.addView(view, params)
-            islandView = view
-            layoutParams = params
-            if (keyguardManager?.isKeyguardLocked == true) {
-                view.visibility = View.GONE
-                view.pauseAnimation()
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "addView failed", e)
-            false
+        Log.w(TAG, "Accessibility overlay host is not connected yet; waiting for service connection")
+        return true
+    }
+
+    fun attachAccessibilityWindow(view: IslandView?) {
+        islandView = view
+        if (view != null && keyguardManager?.isKeyguardLocked == true) {
+            view.visibility = View.GONE
+            view.pauseAnimation()
         }
     }
 
@@ -229,11 +203,8 @@ class IslandService : Service() {
             catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
             isReceiverRegistered = false
         }
-        islandView?.let { view ->
-            view.pauseAnimation()
-            try { windowManager?.removeView(view) }
-            catch (e: Exception) { Log.w(TAG, "removeView failed", e) }
-        }
+        islandView?.pauseAnimation()
+        AccessibilityIslandWindow.detach()
         islandView = null
         layoutParams = null
         try {
@@ -249,6 +220,7 @@ class IslandService : Service() {
 
     override fun onDestroy() {
         cleanupResources()
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -279,6 +251,10 @@ class IslandService : Service() {
         const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
         private const val CHANNEL_ID = "dynamic_glass_service"
         private const val NOTIFICATION_ID = 7001
+        @Volatile private var instance: IslandService? = null
+        fun onAccessibilityWindowAttached(view: IslandView?) {
+            instance?.attachAccessibilityWindow(view)
+        }
         @Volatile var isRunning: Boolean = false
             private set
     }
