@@ -94,7 +94,7 @@ object AccessibilityIslandWindow {
     fun attach(service: DynamicGlassAccessibilityService) {
         if (view != null && owner === service) return
         detach()
-        val wm = service.getSystemService(WINDOW_SERVICE) as WindowManager
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val island = IslandView(service)
         val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("bottom_position", false)
@@ -134,7 +134,7 @@ object AccessibilityIslandWindow {
         val wm = windowManager ?: return
         val lp = params ?: return
         val island = view ?: return
-        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         lp.gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
         lp.y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
