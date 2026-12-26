@@ -46,4 +46,29 @@ class IslandActivityTransitionPolicyTest {
             identity(IslandActivityScheduler.Activity.BATTERY, charging = false)
         )
     }
+    @Test
+    fun expandedEntranceUsesSharedMotionOnlyForActivitiesWithoutDedicatedTransitions() {
+        assertEquals(true, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.TIMER, "IDLE"
+        ))
+        assertEquals(true, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.NOTIFICATION, "IDLE"
+        ))
+        assertEquals(false, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY, "IDLE"
+        ))
+        assertEquals(false, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.OTP, "IDLE"
+        ))
+        assertEquals(false, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.PLAYING_MEDIA, "IDLE"
+        ))
+        assertEquals(false, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.CALL, "RINGING"
+        ))
+        assertEquals(true, IslandActivityTransitionPolicy.usesExpandedContentEntrance(
+            IslandActivityScheduler.Activity.CALL, "OFFHOOK"
+        ))
+    }
+
 }
