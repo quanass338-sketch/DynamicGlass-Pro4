@@ -103,19 +103,13 @@ class IslandService : Service() {
 
     private fun updatePositionIfNeeded() {
         AccessibilityIslandWindow.updatePosition()
-        val wm = windowManager ?: return
-        val view = islandView ?: return
-        val params = layoutParams ?: return
+        val view = islandView ?: AccessibilityIslandWindow.view ?: return
+        islandView = view
         val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
         val targetY = if (bottom) dp(28) else 0
-        if (params.gravity != targetGravity || params.y != targetY) {
-            params.gravity = targetGravity
-            params.y = targetY
-            try { wm.updateViewLayout(view, params) }
-            catch (e: Exception) { Log.w(TAG, "updateViewLayout failed", e) }
-        }
+        // AccessibilityIslandWindow owns layout params and applies the position.
     }
 
     private fun registerBatteryReceiver() {
@@ -171,6 +165,7 @@ class IslandService : Service() {
         } catch (_: Exception) { false }
 
         if (accessibilityServiceEnabled) {
+            AccessibilityIslandWindow.ensureAttached()
             val hosted = AccessibilityIslandWindow.view
             if (hosted != null) {
                 islandView = hosted
