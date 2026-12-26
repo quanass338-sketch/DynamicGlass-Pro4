@@ -833,16 +833,18 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun drawExpanded(canvas: Canvas) {
-        val callDominant = IslandActivityScheduler.isCallDominant()
-        val mediaActive = MediaBridge.hasActiveSession && !callDominant
-        if (mediaActive) {
+        // Resolve the visible activity once. A background media session must not
+        // bypass a higher-priority call, timer, OTP or live activity.
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+        val callDominant = primaryActivity == IslandActivityScheduler.Activity.CALL
+        if (IslandActivityScheduler.usesMediaShowcase(primaryActivity)) {
             drawExpandedMediaShowcase(canvas)
             return
         }
-        val primaryActivity = IslandActivityScheduler.primaryActivity()
-        val currentNotice = NotificationStore.getCurrent()
+        val currentNotice = NotificationStore.queueSnapshot().current
         val batterySnapshot = BatteryStatusStore.snapshot()
-        val livePresentation = LiveActivityFormatter.format(LiveActivityStore.snapshot())
+        val liveSnapshot = LiveActivityStore.snapshot()
+        val livePresentation = LiveActivityFormatter.format(liveSnapshot)
         val mediaTitle = if (callDominant) {
             CallStateStore.displayLabel()
         } else when (primaryActivity) {
