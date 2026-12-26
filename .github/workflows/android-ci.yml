@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main, pro-5.0-dev]
+    branches: [main, pro-5.0-dev, pro-6.0-dev]
   pull_request:
-    branches: [main, pro-5.0-dev]
+    branches: [main, pro-5.0-dev, pro-6.0-dev]
   workflow_dispatch:
 
 permissions:
