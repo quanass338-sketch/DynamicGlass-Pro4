@@ -261,6 +261,7 @@ class IslandView(context: Context) : View(context) {
                 ?.isPowerSaveMode == true
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> if (powerSaveMode) 33L else 16L
+                MediaBridge.isPlaying -> if (powerSaveMode) 120L else 66L
                 expanded && CallStateStore.state == CallStateStore.State.OFFHOOK -> 1000L
                 theme.isAnimated -> if (powerSaveMode) 240L else 80L
                 else -> return
@@ -277,7 +278,7 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (expanded && MediaBridge.isPlaying) ||
+        if (theme.isAnimated || MediaBridge.isPlaying ||
             (expanded && CallStateStore.state == CallStateStore.State.OFFHOOK)) {
             handler.post(animRunnable)
         }
@@ -679,20 +680,25 @@ class IslandView(context: Context) : View(context) {
             drawVectorIndicator(canvas, R.drawable.dg_ic_media, centerX, centerY, 16f)
             return
         }
-        val phase = android.os.SystemClock.uptimeMillis() / 180.0
-        val barWidth = dp(2.4f)
-        val gap = dp(2f)
-        val heights = FloatArray(5) { index ->
-            val wave = kotlin.math.abs(kotlin.math.sin(phase + index * 0.82))
-            dp(4f + 11f * wave.toFloat())
-        }
+        // Seven compact spectrum bars: no microphone capture, permissions or network.
+        // The deterministic wave is driven by the existing playback invalidation loop.
+        val wavePhase = android.os.SystemClock.uptimeMillis() / 210.0
+        val barCount = 7
+        val barWidth = dp(2.1f)
+        val gap = dp(1.45f)
         val paint = accentPaint
         val previousColor = paint.color
         val previousAlpha = paint.alpha
-        paint.color = Color.WHITE
-        paint.alpha = 235
-        heights.forEachIndexed { index, height ->
-            val left = centerX + (index - 2) * (barWidth + gap) - barWidth / 2f
+        val totalWidth = barCount * barWidth + (barCount - 1) * gap
+        repeat(barCount) { index ->
+            val offset = index - (barCount - 1) / 2f
+            val waveA = kotlin.math.abs(kotlin.math.sin(wavePhase + index * 0.72))
+            val waveB = kotlin.math.abs(kotlin.math.sin(wavePhase * 0.57 + index * 1.13))
+            val amplitude = (waveA * 0.68 + waveB * 0.32).toFloat()
+            val height = dp(3.5f + 11.5f * amplitude)
+            val left = centerX - totalWidth / 2f + index * (barWidth + gap)
+            val hue = (190f + index * 25f + (wavePhase * 18f).toFloat()) % 360f
+            paint.color = Color.HSVToColor(245, floatArrayOf(hue, 0.72f, 1f))
             canvas.drawRoundRect(
                 left, centerY - height / 2f, left + barWidth, centerY + height / 2f,
                 barWidth / 2f, barWidth / 2f, paint
