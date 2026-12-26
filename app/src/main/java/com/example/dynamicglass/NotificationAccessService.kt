@@ -102,23 +102,19 @@ class NotificationAccessService : NotificationListenerService() {
             val active = activeList.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
-            val matchingSourceNotification = if (active == null) {
-                false
-            } else {
-                activeNotifications?.let { notifications ->
-                    MediaNotificationPolicy.hasMatchingSourceNotification(
-                        active.packageName,
-                        notifications.map { sbn ->
-                            val notification = sbn.notification
-                            ActiveMediaNotification(
-                                packageName = sbn.packageName,
-                                category = notification?.category,
-                                template = notification?.extras?.getString("android.template")
-                            )
-                        }
-                    )
-                }
-            }
+            val matchingSourceNotification = active?.let { activeController ->
+                MediaNotificationPolicy.hasMatchingSourceNotification(
+                    activeController.packageName,
+                    activeNotifications.orEmpty().map { sbn ->
+                        val notification = sbn.notification
+                        ActiveMediaNotification(
+                            packageName = sbn.packageName,
+                            category = notification?.category,
+                            template = notification?.extras?.getString("android.template")
+                        )
+                    }
+                )
+            } ?: false
             synchronized(lifecycleLock) {
                 if (listenerConnected &&
                     lifecycleGeneration == requestState.first &&
@@ -142,6 +138,16 @@ class NotificationAccessService : NotificationListenerService() {
             }
             Log.w(TAG, "Notification access not granted", e)
         } catch (e: Exception) {
+            synchronized(lifecycleLock) {
+                if (listenerConnected &&
+                    lifecycleGeneration == requestState.first &&
+                    mediaRefreshGate.isCurrent(requestState.second)
+                ) {
+                    // Do not keep a stale "source notification exists" decision
+                    // after a failed refresh; otherwise fallback controls can stay hidden.
+                    MediaBridge.setMatchingSourceNotification(false)
+                }
+            }
             Log.w(TAG, "Unable to read media sessions", e)
         }
     }

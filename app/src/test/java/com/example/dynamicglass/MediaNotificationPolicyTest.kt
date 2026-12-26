@@ -42,6 +42,16 @@ class MediaNotificationPolicyTest {
     }
 
     @Test
+    fun emptyActiveNotificationSnapshotAllowsFallbackControls() {
+        assertFalse(
+            MediaNotificationPolicy.hasMatchingSourceNotification(
+                "com.example.player",
+                emptyList()
+            )
+        )
+    }
+
+    @Test
     fun missingSessionPackageDoesNotMatch() {
         assertFalse(
             MediaNotificationPolicy.hasMatchingSourceNotification(
