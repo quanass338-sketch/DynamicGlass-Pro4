@@ -244,6 +244,9 @@ class IslandService : Service() {
             MediaBridge.canPause.toString(),
             MediaBridge.canSkipNext.toString(),
             MediaBridge.canSkipPrev.toString(),
+            MediaBridge.controller?.packageName.orEmpty(),
+            MediaBridge.controller?.sessionToken?.hashCode()?.toString().orEmpty(),
+            MediaBridge.albumArt?.takeUnless { it.isRecycled }?.generationId?.toString().orEmpty(),
             TimerStore.state.name,
             NotificationStore.getCurrent()?.let { notice -> notice.key + ":" + notice.contentIntent?.hashCode() + ":" + notice.actions.joinToString("|") { it.label } }.orEmpty()
         ).joinToString("::")
