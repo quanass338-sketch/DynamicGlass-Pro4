@@ -1,0 +1,53 @@
+package com.example.dynamicglass
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class IslandActivitySchedulerTest {
+    private fun resolve(
+        call: Boolean = false, timer: Boolean = false, otp: Boolean = false,
+        live: Boolean = false, playing: Boolean = false, notification: Boolean = false,
+        paused: Boolean = false, battery: Boolean = false
+    ) = IslandActivityScheduler.resolvePrimaryActivity(
+        hasCall = call, hasTimer = timer, hasOtp = otp, hasLiveActivity = live,
+        hasPlayingMedia = playing, hasNotification = notification,
+        hasPausedMedia = paused, hasBattery = battery
+    )
+
+    @Test
+    fun resolvesEachActivityAndIdleState() {
+        assertEquals(IslandActivityScheduler.Activity.CALL, resolve(call = true))
+        assertEquals(IslandActivityScheduler.Activity.TIMER, resolve(timer = true))
+        assertEquals(IslandActivityScheduler.Activity.OTP, resolve(otp = true))
+        assertEquals(IslandActivityScheduler.Activity.LIVE_ACTIVITY, resolve(live = true))
+        assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA, resolve(playing = true))
+        assertEquals(IslandActivityScheduler.Activity.NOTIFICATION, resolve(notification = true))
+        assertEquals(IslandActivityScheduler.Activity.PAUSED_MEDIA, resolve(paused = true))
+        assertEquals(IslandActivityScheduler.Activity.BATTERY, resolve(battery = true))
+        assertEquals(IslandActivityScheduler.Activity.IDLE, resolve())
+    }
+
+    @Test
+    fun callAndTimerTakePriority() {
+        assertEquals(IslandActivityScheduler.Activity.CALL,
+            resolve(call = true, timer = true, otp = true, live = true, playing = true))
+        assertEquals(IslandActivityScheduler.Activity.TIMER,
+            resolve(timer = true, otp = true, live = true, playing = true, notification = true))
+    }
+
+    @Test
+    fun otpAndLiveActivityTakePriorityOverMediaAndNotices() {
+        assertEquals(IslandActivityScheduler.Activity.OTP,
+            resolve(otp = true, live = true, playing = true, notification = true))
+        assertEquals(IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+            resolve(live = true, playing = true, notification = true))
+    }
+
+    @Test
+    fun playingMediaWinsOverNoticeAndPausedMedia() {
+        assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            resolve(playing = true, notification = true, paused = true, battery = true))
+        assertEquals(IslandActivityScheduler.Activity.NOTIFICATION,
+            resolve(notification = true, paused = true, battery = true))
+    }
+}
