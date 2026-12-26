@@ -495,7 +495,9 @@ class IslandView(context: Context) : View(context) {
         // Ease content opacity independently from the capsule's size animation.
         // This keeps labels and controls from appearing abruptly during morphing.
         val rawProgress = expansionProgress.coerceIn(0f, 1f)
-        val contentProgress = rawProgress * rawProgress * (3f - 2f * rawProgress)
+        // Let the silhouette begin morphing before expanded controls fade in.
+        val contentT = ((rawProgress - 0.12f) / 0.88f).coerceIn(0f, 1f)
+        val contentProgress = contentT * contentT * (3f - 2f * contentT)
         val collapsedAlpha = (255f * (1f - contentProgress)).toInt().coerceIn(0, 255)
         val expandedAlpha = (255f * contentProgress).toInt().coerceIn(0, 255)
 
@@ -1219,14 +1221,14 @@ class IslandView(context: Context) : View(context) {
         expansionAnimator?.cancel()
         val target = if (targetExpanded) 1f else 0f
         val distance = abs(target - expansionProgress).coerceIn(0f, 1f)
-        val animationDuration = (150L + (190L * distance).toLong()).coerceIn(150L, 340L)
+        val animationDuration = (190L + (210L * distance).toLong()).coerceIn(190L, 400L)
 
         expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
             duration = animationDuration
-            // A fast initial expansion followed by a controlled settle feels
-            // closer to a continuous island morph than a generic deceleration.
+            // Smooth ease-in/out keeps width, height and corner radius on one
+            // continuous morph curve instead of a sharp initial jump.
             interpolator = android.view.animation.PathInterpolator(
-                0.18f, 0.82f, 0.22f, 1f
+                0.2f, 0f, 0f, 1f
             )
             addUpdateListener { animator ->
                 expansionProgress = (animator.animatedValue as Float).coerceIn(0f, 1f)
