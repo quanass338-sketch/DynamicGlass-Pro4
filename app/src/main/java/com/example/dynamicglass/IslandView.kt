@@ -42,7 +42,22 @@ class IslandView(context: Context) : View(context) {
 
     private var expanded = false
     private var expansionProgress = 0f
-    private var expansionAnimator: ValueAnimator? = null
+    private val expansionSpring = IslandSpring(initialValue = 0f)
+    private var expansionFrameTimeMs = 0L
+    private val expansionSpringRunnable = object : Runnable {
+        override fun run() {
+            if (isPaused || !isAttachedToWindow) return
+            val now = SystemClock.uptimeMillis()
+            val dt = if (expansionFrameTimeMs == 0L) 1f / 60f else
+                ((now - expansionFrameTimeMs) / 1000f).coerceIn(0f, 0.032f)
+            expansionFrameTimeMs = now
+            val moving = expansionSpring.step(dt)
+            expansionProgress = expansionSpring.value
+            requestLayout()
+            invalidate()
+            if (moving) handler.postDelayed(this, 16L) else expansionFrameTimeMs = 0L
+        }
+    }
     private var autoExpandedForCall = false
     private var callExpansionUserOverride = false
     private var lastCallState = CallStateStore.State.IDLE
@@ -275,6 +290,7 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.addListener(stateUpdateListener)
         callStateListener()
         syncSpecialAnimation()
+        startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
     }
 
@@ -292,8 +308,8 @@ class IslandView(context: Context) : View(context) {
         outgoingNotice = null
         transitionIncomingKey = null
         noticeTransitionProgress = 1f
-        expansionAnimator?.cancel()
-        expansionAnimator = null
+        handler.removeCallbacks(expansionSpringRunnable)
+        expansionFrameTimeMs = 0L
         noticeDetailAnimator?.cancel()
         noticeDetailAnimator = null
         noticePageAnimator?.cancel()
@@ -331,6 +347,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) return
         isPaused = false
         syncSpecialAnimation()
+        startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
         callStateListener()
         invalidate()
@@ -1210,22 +1227,21 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(noticeCanvasSave)
     }
 
+    private fun startExpansionSpringIfNeeded() {
+        if (isPaused || !isAttachedToWindow || expansionSpring.isAtRest) return
+        handler.removeCallbacks(expansionSpringRunnable)
+        expansionFrameTimeMs = 0L
+        handler.post(expansionSpringRunnable)
+    }
+
     private fun setExpandedState(targetExpanded: Boolean) {
-        if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
+        val target = if (targetExpanded) 1f else 0f
+        if (expanded == targetExpanded && expansionSpring.target == target &&
+            expansionSpring.isAtRest) return
         expanded = targetExpanded
         scheduleAnimationLoop()
-        expansionAnimator?.cancel()
-        val target = if (targetExpanded) 1f else 0f
-        expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
-            duration = 260L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animator ->
-                expansionProgress = animator.animatedValue as Float
-                requestLayout()
-                invalidate()
-            }
-            start()
-        }
+        expansionSpring.animateTo(target)
+        startExpansionSpringIfNeeded()
     }
 
     private fun animateNoticeChange(forward: Boolean) {
