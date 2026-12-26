@@ -1,0 +1,49 @@
+package com.example.dynamicglass
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class IslandActivityTransitionPolicyTest {
+    private fun identity(
+        activity: IslandActivityScheduler.Activity,
+        callState: String = "IDLE",
+        charging: Boolean? = null
+    ) = IslandActivityTransitionPolicy.identity(activity, callState, charging)
+
+    @Test
+    fun sameActivityKeepsIdentityAcrossPayloadRefreshes() {
+        assertEquals(
+            identity(IslandActivityScheduler.Activity.LIVE_ACTIVITY),
+            identity(IslandActivityScheduler.Activity.LIVE_ACTIVITY)
+        )
+        assertEquals(
+            identity(IslandActivityScheduler.Activity.NOTIFICATION),
+            identity(IslandActivityScheduler.Activity.NOTIFICATION)
+        )
+    }
+
+    @Test
+    fun changingActivityCreatesANewTransitionIdentity() {
+        assertNotEquals(
+            identity(IslandActivityScheduler.Activity.NOTIFICATION),
+            identity(IslandActivityScheduler.Activity.LIVE_ACTIVITY)
+        )
+        assertNotEquals(
+            identity(IslandActivityScheduler.Activity.PLAYING_MEDIA),
+            identity(IslandActivityScheduler.Activity.PAUSED_MEDIA)
+        )
+    }
+
+    @Test
+    fun meaningfulCallAndBatteryStateChangesCreateNewIdentity() {
+        assertNotEquals(
+            identity(IslandActivityScheduler.Activity.CALL, callState = "RINGING"),
+            identity(IslandActivityScheduler.Activity.CALL, callState = "OFFHOOK")
+        )
+        assertNotEquals(
+            identity(IslandActivityScheduler.Activity.BATTERY, charging = true),
+            identity(IslandActivityScheduler.Activity.BATTERY, charging = false)
+        )
+    }
+}
