@@ -44,6 +44,30 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun addOrUpdate_selectsNewOtpWithoutChangingOrdinarySelectionPolicy() {
+        NotificationStore.replaceAll(
+            listOf(notice("first", timestamp = 300L), notice("selected", timestamp = 200L))
+        )
+        NotificationStore.next()
+        assertEquals("selected", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.addOrUpdate(
+            NoticeItem(
+                key = "otp",
+                appName = "Messages",
+                title = "验证码 482916",
+                text = "您的验证码为 482916",
+                isCall = false,
+                timestamp = 400L,
+                packageName = "messages"
+            )
+        )
+
+        assertEquals("otp", NotificationStore.getCurrent()?.key)
+        assertEquals("482916", NotificationStore.getCurrent()?.otpCode)
+    }
+
+    @Test
     fun addOrUpdate_enforcesQueueLimit() {
         NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
 
