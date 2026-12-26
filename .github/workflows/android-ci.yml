@@ -53,10 +53,27 @@ jobs:
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
-      - name: Upload debug APK
+      - name: Generate debug APK integrity evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          sha256sum "$APK_PATH" | awk '{print $1 "  app-debug.apk"}' > "$APK_PATH.sha256"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" > "$APK_PATH.signing.txt"
+          echo "Debug APK SHA-256:"
+          cat "$APK_PATH.sha256"
+          echo "Debug APK signing certificate report:"
+          cat "$APK_PATH.signing.txt"
+          echo "NOTE: This is a CI Debug signing identity, not the production Release signing identity."
+
+      - name: Upload debug APK and integrity evidence
         uses: actions/upload-artifact@v4
         with:
-          name: DynamicGlass-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: DynamicGlass-debug-apk-with-integrity
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/debug/app-debug.apk.signing.txt
           if-no-files-found: error
           retention-days: 14
