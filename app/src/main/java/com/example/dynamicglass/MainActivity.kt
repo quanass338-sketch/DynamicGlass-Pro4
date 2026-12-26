@@ -183,16 +183,6 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
-        addFull(button("5. 开启无障碍活动读取权限") {
-            AlertDialog.Builder(this)
-                .setTitle("开启实时活动读取")
-                .setMessage("在系统无障碍设置中找到「Dynamic Glass 活动读取」并手动开启。\n\n该权限用于从你在白名单中选择的音乐、外卖、打车和导航应用读取屏幕可见的活动状态。未开启时，实时活动不会显示；通知读取和媒体控制仍由第 2 项权限提供。")
-                .setNegativeButton("暂不设置", null)
-                .setPositiveButton("打开无障碍设置") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-                .show()
-        })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
@@ -203,7 +193,7 @@ class MainActivity : Activity() {
         })
         addFull(button("启动灵动岛服务") {
             if (!isAccessibilityServiceEnabled()) {
-                Toast.makeText(this, "请先在系统无障碍设置中开启 Dynamic Glass 活动读取服务", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "请先在系统无障碍设置中开启 Dynamic Glass 胶囊窗口与活动读取服务", Toast.LENGTH_LONG).show()
             } else try {
                 val intent = Intent(this, IslandService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
