@@ -63,6 +63,9 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Opens the system notification shade in response to a deliberate top-edge swipe. */
+    fun expandNotificationShade(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
     override fun onInterrupt() { LiveActivityStore.clear() }
 
     override fun onDestroy() {
@@ -147,6 +150,9 @@ object AccessibilityIslandWindow {
         lp.y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
         runCatching { wm.updateViewLayout(island, lp) }
     }
+
+    /** Forward the top-edge swipe to Android's native notification shade action. */
+    fun expandNotificationShade(): Boolean = owner?.expandNotificationShade() ?: false
 
     @Synchronized
     fun removeWindow() {
