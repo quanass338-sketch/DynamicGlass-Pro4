@@ -183,7 +183,8 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("3. 配置普通通知应用白名单") { showNotificationAllowlistDialog() })
-        addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        addFull(button("4. 配置电量提醒") { showBatteryAlertDialog() })
+        addFull(button("5. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
         addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
@@ -245,6 +246,61 @@ class MainActivity : Activity() {
             val target = ComponentName(this, DynamicGlassAccessibilityService::class.java).flattenToString()
             enabled.split(':').any { it.equals(target, ignoreCase = true) }
         } catch (_: Exception) { false }
+    }
+
+    private fun showBatteryAlertDialog() {
+        val lowEnabled = CheckBox(this).apply {
+            text = "低电量提醒（放电降至阈值时提醒）"
+            isChecked = prefs.getBoolean(BatteryAlertPolicy.KEY_LOW_ENABLED, false)
+        }
+        val fullEnabled = CheckBox(this).apply {
+            text = "充满电提醒（达到 100% 时提醒）"
+            isChecked = prefs.getBoolean(BatteryAlertPolicy.KEY_FULL_ENABLED, false)
+        }
+        val thresholdLabel = TextView(this).apply {
+            setTextColor(0xFFEAF3FF.toInt())
+            textSize = 14f
+        }
+        val threshold = SeekBar(this).apply {
+            max = 25
+            progress = (prefs.getInt(
+                BatteryAlertPolicy.KEY_LOW_THRESHOLD, BatteryAlertPolicy.DEFAULT_LOW_THRESHOLD
+            ) - 5).coerceIn(0, 25)
+        }
+        fun updateThresholdLabel() {
+            thresholdLabel.text = "低电量阈值：${threshold.progress + 5}%"
+        }
+        threshold.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                updateThresholdLabel()
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        updateThresholdLabel()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            addView(lowEnabled)
+            addView(thresholdLabel)
+            addView(threshold)
+            addView(fullEnabled)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("电池提醒")
+            .setMessage("提醒默认关闭。触发后通过系统通知提示；不会持续轮询电池，也不会影响灵动岛刷新。")
+            .setView(content)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit()
+                    .putBoolean(BatteryAlertPolicy.KEY_LOW_ENABLED, lowEnabled.isChecked)
+                    .putBoolean(BatteryAlertPolicy.KEY_FULL_ENABLED, fullEnabled.isChecked)
+                    .putInt(BatteryAlertPolicy.KEY_LOW_THRESHOLD, threshold.progress + 5)
+                    .apply()
+                notifyServiceRefresh()
+                Toast.makeText(this, "电池提醒设置已保存", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showNotificationAllowlistDialog() {
