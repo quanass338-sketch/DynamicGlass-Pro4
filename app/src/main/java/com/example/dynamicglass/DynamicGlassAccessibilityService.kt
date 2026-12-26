@@ -115,6 +115,12 @@ object AccessibilityIslandWindow {
     }
 
     @Synchronized
+    fun ensureAttached() {
+        val service = owner ?: return
+        if (view == null) attach(service)
+    }
+
+    @Synchronized
     fun updatePosition() {
         val service = owner ?: return
         val wm = windowManager ?: return
