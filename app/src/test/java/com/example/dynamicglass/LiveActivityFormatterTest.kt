@@ -10,8 +10,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LiveActivityFormatterTest {
-    private fun snapshot(packageName: String, category: String, text: String) =
-        LiveActivityStore.Snapshot(packageName, category, text, System.currentTimeMillis())
+    private fun snapshot(
+        packageName: String,
+        category: String,
+        text: String,
+        isForegroundContext: Boolean = true
+    ) = LiveActivityStore.Snapshot(
+        packageName, category, text, System.currentTimeMillis(), isForegroundContext
+    )
 
     @Test
     fun statusTextUpdatesKeepTheSameAnimationIdentity() {
@@ -89,6 +95,18 @@ class LiveActivityFormatterTest {
         assertEquals(false, LiveActivityFormatter.isOngoing(
             snapshot("com.sankuai.meituan", "外卖", "订单已完成，已送达")
         ))
+    }
+
+    @Test
+    fun notificationOnlyActivityIsNotPromotedUntilAppIsInForeground() {
+        val notificationSnapshot = snapshot(
+            "com.sankuai.meituan", "外卖", "骑手正在配送", isForegroundContext = false
+        )
+        val foregroundSnapshot = snapshot(
+            "com.sankuai.meituan", "外卖", "骑手正在配送", isForegroundContext = true
+        )
+        assertEquals(false, LiveActivityFormatter.isOngoing(notificationSnapshot))
+        assertEquals(true, LiveActivityFormatter.isOngoing(foregroundSnapshot))
     }
 
     @Test
