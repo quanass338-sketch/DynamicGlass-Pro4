@@ -52,6 +52,8 @@ object NotificationStore {
     private val lock = Any()
     private val items = mutableListOf<NoticeItem>()
     private var recentlyDismissed: NoticeItem? = null
+    /** Selection to restore after the currently focused OTP leaves the queue. */
+    private var selectionBeforeOtp: String? = null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -100,17 +102,29 @@ object NotificationStore {
         val sanitized = sanitize(item) ?: return
         synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
+            val wasSelectedOtp = selectedKey == sanitized.key &&
+                items.firstOrNull { it.key == sanitized.key }?.otpCode != null
 
             // A newly posted update makes an older undo snapshot for this key stale.
             if (recentlyDismissed?.key == sanitized.key) recentlyDismissed = null
 
+            if (sanitized.otpCode != null && selectedKey != sanitized.key && selectionBeforeOtp == null) {
+                selectionBeforeOtp = selectedKey
+            }
             items.removeAll { it.key == sanitized.key }
             items.add(0, sanitized)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
-            // OTPs are time-sensitive: select a newly posted or updated code
-            // immediately, while ordinary notifications preserve the user's selection.
-            val preferredKey = if (sanitized.otpCode != null) sanitized.key else selectedKey
+
+            // OTPs take focus while active. When the same notification stops
+            // containing a code, return to the exact notice selected beforehand.
+            val restoreKey = if (wasSelectedOtp && sanitized.otpCode == null) selectionBeforeOtp else null
+            val preferredKey = when {
+                sanitized.otpCode != null -> sanitized.key
+                restoreKey != null -> restoreKey
+                else -> selectedKey
+            }
+            if (restoreKey != null) selectionBeforeOtp = null
             currentIndex = preferredKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             clampIndexLocked()
@@ -125,6 +139,10 @@ object NotificationStore {
             val index = currentIndex.coerceIn(0, items.lastIndex)
             val item = items.removeAt(index)
             recentlyDismissed = item
+            val restoreKey = if (item.otpCode != null) selectionBeforeOtp else null
+            if (item.otpCode != null) selectionBeforeOtp = null
+            currentIndex = restoreKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: index
             clampIndexLocked()
             item
         }
@@ -166,18 +184,29 @@ object NotificationStore {
         val changed = synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
             val previousIndex = currentIndex
+            val removedItem = items.firstOrNull { it.key == safeKey }
             val removedFromQueue = items.removeAll { it.key == safeKey }
             val clearedUndo = recentlyDismissed?.key == safeKey
 
             if (clearedUndo) recentlyDismissed = null
 
-            if (removedFromQueue) {
+            if (removedItem?.otpCode != null) {
+                val restoreKey = selectionBeforeOtp
+                selectionBeforeOtp = null
+                if (selectedKey == safeKey && restoreKey != null) {
+                    currentIndex = items.indexOfFirst { it.key == restoreKey }.takeIf { it >= 0 }
+                        ?: previousIndex
+                } else if (selectedKey != safeKey) {
+                    currentIndex = items.indexOfFirst { it.key == selectedKey }.takeIf { it >= 0 }
+                        ?: previousIndex
+                }
+            } else if (removedFromQueue) {
                 // Preserve the selected notification by identity when another item is removed.
                 currentIndex = selectedKey?.let { selected ->
                     items.indexOfFirst { it.key == selected }.takeIf { it >= 0 }
                 } ?: previousIndex
-                clampIndexLocked()
             }
+            if (removedFromQueue) clampIndexLocked()
 
             removedFromQueue || clearedUndo
         }
@@ -273,12 +302,17 @@ object NotificationStore {
             .sortedByDescending { it.timestamp }
             .take(MAX_NOTICES)
         synchronized(lock) {
-            val selectedKey = items.getOrNull(currentIndex)?.key
+            val selectedItem = items.getOrNull(currentIndex)
+            val selectedKey = selectedItem?.key
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)
             sortGroupedLocked()
-            currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+            val selectedStillOtp = selectedKey != null && items.any { it.key == selectedKey && it.otpCode != null }
+            val restoreKey = if (selectedItem?.otpCode != null && !selectedStillOtp) selectionBeforeOtp else null
+            val preferredKey = restoreKey ?: selectedKey
+            if (!selectedStillOtp) selectionBeforeOtp = null
+            currentIndex = preferredKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             clampIndexLocked()
         }
