@@ -238,7 +238,7 @@ class IslandService : Service() {
             MediaBridge.canSkipNext.toString(),
             MediaBridge.canSkipPrev.toString(),
             TimerStore.state.name,
-            NotificationStore.getCurrent()?.let { notice -> notice.key + ":" + notice.actions.joinToString("|") { it.label } }.orEmpty()
+            NotificationStore.getCurrent()?.let { notice -> notice.key + ":" + notice.contentIntent?.hashCode() + ":" + notice.actions.joinToString("|") { it.label } }.orEmpty()
         ).joinToString("::")
         if (signature == lastForegroundSignature) return
         lastForegroundSignature = signature
