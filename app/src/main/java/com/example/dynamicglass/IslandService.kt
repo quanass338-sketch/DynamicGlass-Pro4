@@ -254,9 +254,13 @@ class IslandService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass Pro 5.0",
+            val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass 后台服务",
                 NotificationManager.IMPORTANCE_LOW).apply {
                 description = "保持灵动岛活动服务运行"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -266,8 +270,12 @@ class IslandService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else Notification.Builder(this)
         return builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dynamic Glass Pro 5.0 运行中")
-            .setContentText("灵动岛活动与媒体状态正在运行")
+            .setContentTitle("Dynamic Glass 后台服务")
+            .setContentText("灵动岛服务运行中")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .build()
     }
@@ -275,7 +283,7 @@ class IslandService : Service() {
     companion object {
         private const val TAG = "DynamicGlass-Service"
         const val ACTION_REFRESH = "com.example.dynamicglass.ACTION_REFRESH"
-        private const val CHANNEL_ID = "dynamic_glass_service"
+        private const val CHANNEL_ID = "dynamic_glass_service_quiet"
         private const val NOTIFICATION_ID = 7001
         private const val SCREEN_WAKE_RESTORE_DELAY_MS = 650L
         private const val USER_PRESENT_RESTORE_DELAY_MS = 250L
