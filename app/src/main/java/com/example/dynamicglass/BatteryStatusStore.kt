@@ -77,7 +77,7 @@ object BatteryStatusStore {
             catch (_: Exception) { null }
         } else null
 
-        current = BatterySnapshot(
+        val next = BatterySnapshot(
             levelPercent = percent,
             charging = charging,
             plugged = plugged,
@@ -87,6 +87,32 @@ object BatteryStatusStore {
             chargeTimeRemainingMs = remaining,
             updatedAtMs = System.currentTimeMillis()
         )
-        mainHandler.post { listeners.forEach { listener -> runCatching { listener() } } }
+        val previous = current
+        // Keep the freshest snapshot for settings/details, but avoid waking every
+        // presentation listener for noisy battery telemetry that cannot be seen.
+        current = next
+        if (previous == null || hasMeaningfulChange(previous, next)) {
+            mainHandler.post { listeners.forEach { listener -> runCatching { listener() } } }
+        }
+    }
+
+    internal fun hasMeaningfulChange(previous: BatterySnapshot, next: BatterySnapshot): Boolean {
+        fun floatChanged(a: Float?, b: Float?, threshold: Float): Boolean {
+            if (a == null || b == null) return a != b
+            return !a.isFinite() || !b.isFinite() || abs(a - b) >= threshold
+        }
+
+        fun timeChanged(a: Long?, b: Long?): Boolean {
+            if (a == null || b == null) return a != b
+            return abs(a - b) >= 60_000L
+        }
+
+        return previous.levelPercent != next.levelPercent ||
+            previous.charging != next.charging ||
+            previous.plugged != next.plugged ||
+            floatChanged(previous.temperatureC, next.temperatureC, 0.5f) ||
+            floatChanged(previous.voltageV, next.voltageV, 0.05f) ||
+            floatChanged(previous.powerW, next.powerW, 0.5f) ||
+            timeChanged(previous.chargeTimeRemainingMs, next.chargeTimeRemainingMs)
     }
 }
