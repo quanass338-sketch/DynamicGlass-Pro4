@@ -415,7 +415,7 @@ class IslandView(context: Context) : View(context) {
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
         noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, dp(73f + 49f * detailProgress))
-        appLaunchRect.set(dp(8f), dp(45f + 24f * detailProgress), detailTextRight, dp(72f + 24f * detailProgress))
+        appLaunchRect.set(dp(8f), dp(45f + 24f * detailProgress), detailTextRight, dp(70f + 24f * detailProgress))
         val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
         if (mediaShowcase) {
             val controlY = dp(184f)
