@@ -8,6 +8,8 @@ import kotlin.math.abs
  */
 internal class NotificationShadeGesture {
     private var armed = false
+    var isConsuming: Boolean = false
+        private set
     private var startX = 0f
     private var startY = 0f
 
@@ -15,6 +17,7 @@ internal class NotificationShadeGesture {
         startX = x
         startY = y
         armed = !bottomPosition && y <= topEdgePx
+        isConsuming = false
     }
 
     fun shouldExpand(x: Float, y: Float, minimumDragPx: Float): Boolean {
@@ -23,6 +26,7 @@ internal class NotificationShadeGesture {
         val dragX = x - startX
         if (dragY >= minimumDragPx && dragY > abs(dragX)) {
             armed = false
+            isConsuming = true
             return true
         }
         return false
@@ -30,5 +34,6 @@ internal class NotificationShadeGesture {
 
     fun reset() {
         armed = false
+        isConsuming = false
     }
 }
