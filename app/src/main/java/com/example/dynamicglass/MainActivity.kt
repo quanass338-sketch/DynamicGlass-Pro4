@@ -135,8 +135,10 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
-            setTextColor(if (running && overlayGranted && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
+            text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText\n通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
+            // Green means the core notification path and optional live-activity
+            // reader are both ready; do not show a fully-ready state prematurely.
+            setTextColor(if (running && overlayGranted && noticeEnabled && noticeConnected && accessibilityEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
         themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
@@ -144,7 +146,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreenOnce() {
-        val scroll = ScrollView(this).apply { setBackgroundColor(0xFF0B1018.toInt()) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(0xFF0B1018.toInt())
+            clipToPadding = false
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -181,7 +186,16 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
-        addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        addFull(button("5. 开启无障碍活动读取权限") {
+            AlertDialog.Builder(this)
+                .setTitle("开启实时活动读取")
+                .setMessage("在系统无障碍设置中找到「Dynamic Glass 活动读取」并手动开启。\n\n该权限用于从你在白名单中选择的音乐、外卖、打车和导航应用读取屏幕可见的活动状态。未开启时，实时活动不会显示；通知读取和媒体控制仍由第 2 项权限提供。")
+                .setNegativeButton("暂不设置", null)
+                .setPositiveButton("打开无障碍设置") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .show()
+        })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
@@ -236,6 +250,29 @@ class MainActivity : Activity() {
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
+        // Android 15+ enforces edge-to-edge for modern target SDKs. Reserve
+        // system-bar space explicitly so the first and last controls remain usable.
+        scroll.setOnApplyWindowInsetsListener { _, insets ->
+            val topInset: Int
+            val bottomInset: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(
+                    android.view.WindowInsets.Type.statusBars() or
+                        android.view.WindowInsets.Type.navigationBars()
+                )
+                topInset = bars.top
+                bottomInset = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    topInset = insets.systemWindowInsetTop
+                    bottomInset = insets.systemWindowInsetBottom
+                }
+            }
+            root.setPadding(dp(18), dp(24) + topInset, dp(18), dp(32) + bottomInset)
+            insets
+        }
+        scroll.requestApplyInsets()
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
