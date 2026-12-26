@@ -93,7 +93,7 @@ object CallStateStore {
     }
 
     private fun update(next: State) {
-        val resolved = resolveObservedState(state, next)
+        val resolved = CallStateTransitions.resolve(state, next)
         if (state == resolved) return
         mainHandler.removeCallbacks(finishEndedState)
         if (resolved == State.ENDED) {
@@ -111,11 +111,6 @@ object CallStateStore {
         listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
     }
 
-    /** Keeps a short ended-call marker, then allows the scheduler to reveal the next activity. */
-    internal fun resolveObservedState(current: State, observed: State): State =
-        if (observed == State.IDLE && current != State.IDLE && current != State.ENDED) State.ENDED
-        else observed
-
     fun durationLabel(): String {
         if (state != State.OFFHOOK || callStartedAtElapsedRealtime <= 0L) return "00:00"
         val seconds = ((SystemClock.elapsedRealtime() - callStartedAtElapsedRealtime).coerceAtLeast(0L) / 1000L)
@@ -132,4 +127,14 @@ object CallStateStore {
         State.ENDED -> "通话结束"
         State.IDLE -> "通话结束"
     }
+}
+
+
+/** Pure call-state transition policy, isolated from Android service initialization for unit tests. */
+internal object CallStateTransitions {
+    fun resolve(current: CallStateStore.State, observed: CallStateStore.State): CallStateStore.State =
+        if (observed == CallStateStore.State.IDLE &&
+            current != CallStateStore.State.IDLE &&
+            current != CallStateStore.State.ENDED
+        ) CallStateStore.State.ENDED else observed
 }
