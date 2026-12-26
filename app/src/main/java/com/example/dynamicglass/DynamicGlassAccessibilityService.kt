@@ -17,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
+        AccessibilityIslandWindow.register(this)
         if (IslandService.isRunning) attachIslandWindow()
     }
 
@@ -81,6 +82,12 @@ object AccessibilityIslandWindow {
     private var windowManager: WindowManager? = null
     private var owner: DynamicGlassAccessibilityService? = null
     private var params: WindowManager.LayoutParams? = null
+
+    @Synchronized
+    fun register(service: DynamicGlassAccessibilityService) {
+        owner = service
+        windowManager = service.getSystemService(WINDOW_SERVICE) as WindowManager
+    }
 
     @Synchronized
     fun attach(service: DynamicGlassAccessibilityService) {
