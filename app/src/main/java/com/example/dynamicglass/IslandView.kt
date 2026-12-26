@@ -17,6 +17,7 @@ import com.example.dynamicglass.animation.IslandAnimationController
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.PowerManager
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -256,10 +257,12 @@ class IslandView(context: Context) : View(context) {
             val theme = GlassTheme.getCurrent(context)
             // Refresh playback progress at ~60 FPS while expanded. Keep the
             // animated theme's visual phase tied to its original 80 ms cadence.
+            val powerSaveMode = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.isPowerSaveMode == true
             val intervalMs = when {
-                expanded && MediaBridge.isPlaying -> 16L
+                expanded && MediaBridge.isPlaying -> if (powerSaveMode) 33L else 16L
                 expanded && CallStateStore.state == CallStateStore.State.OFFHOOK -> 1000L
-                theme.isAnimated -> 80L
+                theme.isAnimated -> if (powerSaveMode) 240L else 80L
                 else -> return
             }
             if (theme.isAnimated) {
@@ -697,7 +700,8 @@ class IslandView(context: Context) : View(context) {
         }
         paint.color = previousColor
         paint.alpha = previousAlpha
-        if (isAttachedToWindow) postInvalidateDelayed(70L)
+        // The attached animation loop already invalidates expanded playback;
+        // avoid scheduling a second independent frame stream here.
     }
 
     private fun syncCallPulseAnimation() {
