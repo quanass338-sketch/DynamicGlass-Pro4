@@ -27,6 +27,24 @@ object LiveActivityFormatter {
     fun animationIdentity(snapshot: LiveActivityStore.Snapshot?): String? =
         snapshot?.let { "${it.packageName}|${it.category}" }
 
+    /**
+     * Only recognized, non-terminal user activity may be promoted to a lock-screen
+     * Live Update. Unknown labels and completed trips/orders remain ordinary status.
+     */
+    fun isOngoing(snapshot: LiveActivityStore.Snapshot?): Boolean {
+        snapshot ?: return false
+        val normalized = snapshot.text.replace(Regex("\\s+"), " ").trim().lowercase()
+        if (normalized.isBlank()) return false
+        val adapter = adapters.firstOrNull { it.supports(snapshot.packageName) } ?: return false
+        val stage = adapter.resolveStage(normalized) ?: return false
+        return when (adapter.categoryLabel) {
+            "导航" -> stage != "已到达"
+            "打车" -> stage != "行程已结束"
+            "外卖" -> stage != "已送达"
+            else -> false
+        }
+    }
+
     fun format(snapshot: LiveActivityStore.Snapshot?): LiveActivityPresentation? {
         snapshot ?: return null
         val raw = snapshot.text.replace(Regex("\\s+"), " ").trim()
