@@ -65,7 +65,7 @@ class LiveActivityParserTest {
     @Test fun rideStatusTextIsNotMistakenForDriverName() {
         val result = LiveActivityParser.parse("打车", "司机正在赶来 · 预计 5 分钟到达")
         assertEquals("行程状态更新", result.detail)
-        assertTrue(result.headline.contains("司机正在赶来"))
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
     }
 
 
