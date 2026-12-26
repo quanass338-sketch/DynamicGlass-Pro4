@@ -241,7 +241,8 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
+        if (theme.isAnimated || LiveActivityStore.snapshot() != null ||
+            (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
             handler.post(animRunnable)
         }
     }
