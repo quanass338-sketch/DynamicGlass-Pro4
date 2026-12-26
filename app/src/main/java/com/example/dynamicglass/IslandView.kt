@@ -131,6 +131,10 @@ class IslandView(context: Context) : View(context) {
     private var albumArtTransitionProgress = 1f
     private var albumArtTransitionAnimator: ValueAnimator? = null
     private var observedMediaTextIdentity = "${MediaBridge.title}|${MediaBridge.artist}|${MediaBridge.durationMs}"
+    private var observedPlaybackState = MediaBridge.isPlaying
+    private var outgoingPlaybackGlyph: String? = null
+    private var playbackTransitionProgress = 1f
+    private var playbackTransitionAnimator: ValueAnimator? = null
     private var previousMediaTitle: String? = null
     private var previousMediaArtist: String? = null
 
@@ -155,6 +159,7 @@ class IslandView(context: Context) : View(context) {
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncAlbumArtTransition()
+            syncPlaybackStateTransition()
             syncPrimaryActivityTransition()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
@@ -218,6 +223,7 @@ class IslandView(context: Context) : View(context) {
             // animated theme's visual phase tied to its original 80 ms cadence.
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> 16L
+                MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 80L
                 theme.isAnimated || LiveActivityStore.snapshot() != null -> 80L
                 else -> return
             }
@@ -233,7 +239,7 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (expanded && MediaBridge.isPlaying)) {
+        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
             handler.post(animRunnable)
         }
     }
@@ -276,6 +282,10 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
         albumArtTransitionAnimator = null
+        playbackTransitionAnimator?.cancel()
+        playbackTransitionAnimator = null
+        outgoingPlaybackGlyph = null
+        playbackTransitionProgress = 1f
         activityTransitionAnimator?.cancel()
         activityTransitionAnimator = null
         outgoingActivityLabel = null
@@ -541,6 +551,12 @@ class IslandView(context: Context) : View(context) {
                 canvas.drawRoundRect(x, centerY - barHeight / 2f, x + dp(2.5f),
                     centerY + barHeight / 2f, dp(2f), dp(2f), accentPaint)
             }
+        } else if (activity == IslandActivityScheduler.Activity.PAUSED_MEDIA) {
+            val pauseHeight = dp(12f)
+            canvas.drawRoundRect(dp(16f), centerY - pauseHeight / 2f,
+                dp(18.5f), centerY + pauseHeight / 2f, dp(1.2f), dp(1.2f), accentPaint)
+            canvas.drawRoundRect(dp(21f), centerY - pauseHeight / 2f,
+                dp(23.5f), centerY + pauseHeight / 2f, dp(1.2f), dp(1.2f), accentPaint)
         } else {
             canvas.drawCircle(dp(21f), centerY, dp(4f), accentPaint)
         }
@@ -561,6 +577,54 @@ class IslandView(context: Context) : View(context) {
         if (hasMedia || notice != null) {
             val dotX = width - dp(14f)
             canvas.drawCircle(dotX, centerY, dp(2.5f), accentPaint)
+        }
+    }
+
+    /**
+     * Playback-state animation is keyed only to the MediaSession play/pause flag.
+     * Position and metadata callbacks cannot restart this short transition.
+     */
+    private fun syncPlaybackStateTransition() {
+        val nextPlaying = MediaBridge.isPlaying
+        if (nextPlaying == observedPlaybackState) return
+        val previousGlyph = if (observedPlaybackState) "Ⅱ" else "▶"
+        observedPlaybackState = nextPlaying
+        playbackTransitionAnimator?.cancel()
+        playbackTransitionAnimator = null
+
+        if (!isAttachedToWindow || isPaused) {
+            outgoingPlaybackGlyph = null
+            playbackTransitionProgress = 1f
+            return
+        }
+
+        outgoingPlaybackGlyph = previousGlyph
+        playbackTransitionProgress = 0f
+        playbackTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 190L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                if (playbackTransitionAnimator === this@apply) {
+                    playbackTransitionProgress = animator.animatedValue as Float
+                    invalidate()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (playbackTransitionAnimator === this@apply) {
+                        outgoingPlaybackGlyph = null
+                        playbackTransitionProgress = 1f
+                        playbackTransitionAnimator = null
+                        invalidate()
+                    }
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (playbackTransitionAnimator === this@apply) {
+                        playbackTransitionAnimator = null
+                    }
+                }
+            })
+            start()
         }
     }
 
@@ -712,7 +776,7 @@ class IslandView(context: Context) : View(context) {
         canvas.drawText(total, track.right - secondaryPaint.measureText(total), dp(164f), secondaryPaint)
 
         drawControl(canvas, prevMediaRect, "◀", MediaBridge.canSkipPrev)
-        drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
+        drawPlaybackControl(canvas,
             if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
         drawControl(canvas, nextMediaRect, "▶", MediaBridge.canSkipNext)
     }
@@ -1230,6 +1294,32 @@ class IslandView(context: Context) : View(context) {
         val shown = fitText(label, rect.width() - dp(8f), textPaint)
         canvas.drawText(shown, rect.centerX() - textPaint.measureText(shown) / 2f,
             rect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+    }
+
+    private fun drawPlaybackControl(canvas: Canvas, enabled: Boolean) {
+        // Reuse the normal hit-target background/pressed treatment, then animate
+        // only the glyph. The control remains in its existing lower safe area.
+        drawControl(canvas, playMediaRect, "", enabled)
+        val progress = playbackTransitionProgress.coerceIn(0f, 1f)
+        val currentGlyph = if (MediaBridge.isPlaying) "Ⅱ" else "▶"
+        val oldGlyph = outgoingPlaybackGlyph
+        val centerY = playMediaRect.centerY()
+        textPaint.textSize = dp(if (pressedTarget == TouchTarget.MEDIA_PLAY) 13f else 12f)
+        textPaint.textAlign = Paint.Align.CENTER
+        if (oldGlyph != null && progress < 1f) {
+            textPaint.alpha = (255f * (1f - progress)).toInt().coerceIn(0, 255)
+            canvas.drawText(oldGlyph, playMediaRect.centerX(), centerY -
+                (textPaint.ascent() + textPaint.descent()) / 2f - dp(3f) * progress, textPaint)
+            textPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
+            canvas.drawText(currentGlyph, playMediaRect.centerX(), centerY -
+                (textPaint.ascent() + textPaint.descent()) / 2f + dp(3f) * (1f - progress), textPaint)
+        } else {
+            textPaint.alpha = if (enabled) 255 else 150
+            canvas.drawText(currentGlyph, playMediaRect.centerX(), centerY -
+                (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        }
+        textPaint.alpha = 255
+        textPaint.textAlign = Paint.Align.LEFT
     }
 
     private fun drawControl(canvas: Canvas, rect: RectF, label: String, enabled: Boolean) {
