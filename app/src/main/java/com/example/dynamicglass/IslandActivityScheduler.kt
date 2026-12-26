@@ -46,6 +46,10 @@ object IslandActivityScheduler {
         else -> Activity.IDLE
     }
 
+    /** Whether a valid playing or paused session should own the fallback media presentation. */
+    internal fun hasMediaPresentation(isPlaying: Boolean, hasPausedMedia: Boolean): Boolean =
+        isPlaying || hasPausedMedia
+
     /** Media gets its dedicated full-width player only when it wins the scheduler. */
     internal fun usesMediaShowcase(activity: Activity): Boolean =
         activity == Activity.PLAYING_MEDIA || activity == Activity.PAUSED_MEDIA
