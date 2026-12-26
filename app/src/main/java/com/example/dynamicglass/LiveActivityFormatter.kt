@@ -33,6 +33,7 @@ object LiveActivityFormatter {
      */
     fun isOngoing(snapshot: LiveActivityStore.Snapshot?): Boolean {
         snapshot ?: return false
+        if (!snapshot.isForegroundContext) return false
         val normalized = snapshot.text.replace(Regex("\\s+"), " ").trim().lowercase()
         if (normalized.isBlank()) return false
         val adapter = adapters.firstOrNull { it.supports(snapshot.packageName) } ?: return false
