@@ -69,6 +69,7 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (shouldIgnoreNotification(sbn)) return
         synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationRemoved()
@@ -176,7 +177,7 @@ class NotificationAccessService : NotificationListenerService() {
      * back into the island. Unrelated system notifications remain available.
      */
     private fun shouldIgnoreNotification(sbn: StatusBarNotification): Boolean {
-        if (sbn.packageName == packageName) return true
+        if (sbn.packageName == applicationInfo.packageName) return true
         val systemPackages = setOf(
             "android",
             "com.android.systemui",
@@ -202,6 +203,9 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
+        // Defense in depth: no call path may turn DynamicGlass's own service
+        // notification into an island item, including initial snapshots.
+        if (sbn.packageName == applicationInfo.packageName) return null
         val notification = sbn.notification ?: return null
         val extras = notification.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
