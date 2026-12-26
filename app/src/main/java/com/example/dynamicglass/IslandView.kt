@@ -254,6 +254,18 @@ class IslandView(context: Context) : View(context) {
     init {
         contentDescription = "DynamicGlass 灵动岛，点击展开或收起"
         isClickable = true
+        isFocusable = false
+        isFocusableInTouchMode = false
+    }
+
+    // Route taps through the standard View click contract as well as the
+    // custom gesture handler. This improves compatibility with OEM overlay
+    // dispatch and keeps accessibility click semantics consistent.
+    override fun performClick(): Boolean {
+        super.performClick()
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        setExpandedState(!expanded)
+        return true
     }
 
     override fun onAttachedToWindow() {
@@ -1546,10 +1558,7 @@ class IslandView(context: Context) : View(context) {
                 lastClickTime = now
 
                 when (target) {
-                    TouchTarget.CAPSULE -> {
-                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        setExpandedState(!expanded)
-                    }
+                    TouchTarget.CAPSULE -> performClick()
                     TouchTarget.MEDIA_PREV -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToPrevious()
