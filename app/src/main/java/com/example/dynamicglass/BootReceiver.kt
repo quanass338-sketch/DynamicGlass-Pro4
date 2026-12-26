@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 
 class BootReceiver : BroadcastReceiver() {
@@ -12,7 +11,14 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         // Restore the persisted countdown even when overlay permission is absent.
         TimerStore.initialize(context)
-        if (!Settings.canDrawOverlays(context)) return
+        val enabledServices = android.provider.Settings.Secure.getString(
+            context.contentResolver,
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val serviceName = android.content.ComponentName(
+            context, DynamicGlassAccessibilityService::class.java
+        ).flattenToString()
+        if (enabledServices.split(':').none { it.equals(serviceName, ignoreCase = true) }) return
 
         try {
             val service = Intent(context, IslandService::class.java)
