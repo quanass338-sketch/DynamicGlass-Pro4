@@ -17,7 +17,7 @@ class BatteryStatusStoreTest {
     ) = BatterySnapshot(level, charging, plugged, temperature, voltage, power, remaining, updatedAt)
 
     @Test fun timestampOnlyChangeDoesNotNotify() {
-        assertFalse(BatteryStatusStore.hasMeaningfulChange(snapshot(), snapshot(updatedAt = 2_000L)))
+        assertFalse(hasMeaningfulBatteryChange(snapshot(), snapshot(updatedAt = 2_000L)))
     }
 
     @Test fun telemetryNoiseBelowThresholdDoesNotNotify() {
