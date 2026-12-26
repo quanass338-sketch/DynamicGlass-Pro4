@@ -43,4 +43,16 @@ class NotificationShadeGestureTest {
         gesture.reset()
         assertFalse(gesture.shouldExpand(20f, 60f, 36f))
     }
+    @Test
+    fun consumesTheRemainderOfARecognizedGestureUntilReset() {
+        val gesture = NotificationShadeGesture()
+        gesture.begin(false, 20f, 5f, 24f)
+        assertFalse(gesture.isConsuming)
+        assertTrue(gesture.shouldExpand(20f, 45f, 36f))
+        assertTrue(gesture.isConsuming)
+        assertFalse(gesture.shouldExpand(20f, 90f, 36f))
+        gesture.reset()
+        assertFalse(gesture.isConsuming)
+    }
+
 }
