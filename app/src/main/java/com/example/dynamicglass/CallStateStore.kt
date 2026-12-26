@@ -93,23 +93,28 @@ object CallStateStore {
     }
 
     private fun update(next: State) {
-        if (next == State.IDLE && state != State.IDLE && state != State.ENDED) {
-            mainHandler.removeCallbacks(finishEndedState)
+        val resolved = resolveObservedState(state, next)
+        if (state == resolved) return
+        mainHandler.removeCallbacks(finishEndedState)
+        if (resolved == State.ENDED) {
             state = State.ENDED
             listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
             mainHandler.postDelayed(finishEndedState, 1800L)
             return
         }
-        if (state == next) return
-        mainHandler.removeCallbacks(finishEndedState)
-        if (next == State.OFFHOOK && state != State.OFFHOOK) {
+        if (resolved == State.OFFHOOK && state != State.OFFHOOK) {
             callStartedAtElapsedRealtime = SystemClock.elapsedRealtime()
-        } else if (next == State.IDLE) {
+        } else if (resolved == State.IDLE) {
             callStartedAtElapsedRealtime = 0L
         }
-        state = next
+        state = resolved
         listeners.forEach { listener -> try { listener() } catch (_: Exception) { } }
     }
+
+    /** Keeps a short ended-call marker, then allows the scheduler to reveal the next activity. */
+    internal fun resolveObservedState(current: State, observed: State): State =
+        if (observed == State.IDLE && current != State.IDLE && current != State.ENDED) State.ENDED
+        else observed
 
     fun durationLabel(): String {
         if (state != State.OFFHOOK || callStartedAtElapsedRealtime <= 0L) return "00:00"
