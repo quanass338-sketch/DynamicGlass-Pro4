@@ -246,6 +246,7 @@ class IslandService : Service() {
             MediaBridge.canSkipPrev.toString(),
             MediaBridge.controller?.packageName.orEmpty(),
             MediaBridge.controller?.sessionToken?.hashCode()?.toString().orEmpty(),
+            MediaBridge.hasMatchingSourceNotification.toString(),
             MediaBridge.albumArt?.takeUnless { it.isRecycled }?.generationId?.toString().orEmpty(),
             TimerStore.state.name,
             NotificationStore.getCurrent()?.let { notice -> notice.key + ":" + notice.contentIntent?.hashCode() + ":" + notice.actions.joinToString("|") { it.label } }.orEmpty()
@@ -567,6 +568,8 @@ class IslandService : Service() {
             isPlaying = MediaBridge.isPlaying,
             hasPausedMedia = MediaBridge.hasPausedSession
         )
+        val useFallbackMediaStyle = !isOverlayActive && hasMediaPresentation &&
+            !MediaBridge.hasMatchingSourceNotification
         val canOpenSourceNotification = !isOverlayActive &&
             CallStateStore.state != CallStateStore.State.RINGING &&
             CallStateStore.state != CallStateStore.State.OFFHOOK &&
@@ -582,11 +585,11 @@ class IslandService : Service() {
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(sourceIntent ?: openApp)
-            .setCategory(if (!isOverlayActive && hasMediaPresentation) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
+            .setCategory(if (useFallbackMediaStyle) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
 
-        if (!isOverlayActive && hasMediaPresentation) {
+        if (useFallbackMediaStyle) {
             MediaBridge.albumArt?.takeIf { !it.isRecycled }?.let { builder.setLargeIcon(it) }
             if (MediaBridge.artist.isNotBlank()) builder.setSubText(MediaBridge.artist)
             val compactActionIndexes = ArrayList<Int>(3)
@@ -619,6 +622,10 @@ class IslandService : Service() {
             } else {
                 Log.w(TAG, "Active media controller has no session token; keeping standard notification style")
             }
+        } else if (!isOverlayActive && hasMediaPresentation) {
+            // The source player already owns a system media notification. Keep
+            // DynamicGlass's foreground notification as a service notice to avoid
+            // publishing a second MediaStyle card for the same MediaSession.
         } else if (!isOverlayActive && (TimerStore.state == TimerStore.State.RUNNING || TimerStore.state == TimerStore.State.PAUSED)) {
             val running = TimerStore.state == TimerStore.State.RUNNING
             builder.addAction(

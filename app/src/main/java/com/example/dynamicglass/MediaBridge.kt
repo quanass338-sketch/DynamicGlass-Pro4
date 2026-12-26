@@ -50,6 +50,8 @@ object MediaBridge {
         private set
     @Volatile var hasActiveSession = false
         private set
+    @Volatile var hasMatchingSourceNotification = false
+        private set
     /** A retained controller is not necessarily a live player: STOPPED/NONE must release island priority. */
     val hasPausedSession: Boolean
         get() = hasActiveSession && !isPlaying &&
@@ -99,6 +101,14 @@ object MediaBridge {
         if (!listeners.contains(listener)) listeners.add(listener)
     }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    fun setMatchingSourceNotification(active: Boolean) {
+        runOnMain {
+            if (hasMatchingSourceNotification == active) return@runOnMain
+            hasMatchingSourceNotification = active
+            notifyListenersNow()
+        }
+    }
 
     private fun notifyListenersNow() {
         listeners.forEach { listener ->
@@ -323,6 +333,7 @@ object MediaBridge {
         lastPositionUpdateTime = 0L
         playbackSpeed = 0f
         hasActiveSession = false
+        hasMatchingSourceNotification = false
         canPlay = false
         canPause = false
         canSkipNext = false

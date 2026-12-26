@@ -41,13 +41,17 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            MediaBridge.setMatchingSourceNotification(false)
             MediaBridge.attach(null)
         }
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (shouldIgnoreNotification(sbn)) return
+        if (shouldIgnoreNotification(sbn)) {
+            refreshMediaController()
+            return
+        }
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationPosted()
@@ -79,6 +83,7 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            MediaBridge.setMatchingSourceNotification(false)
             MediaBridge.attach(null)
         }
         super.onDestroy()
@@ -97,11 +102,31 @@ class NotificationAccessService : NotificationListenerService() {
             val active = activeList.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             } ?: activeList.firstOrNull()
+            val matchingSourceNotification = if (active == null) {
+                false
+            } else {
+                activeNotifications?.let { notifications ->
+                    MediaNotificationPolicy.hasMatchingSourceNotification(
+                        active.packageName,
+                        notifications.map { sbn ->
+                            val notification = sbn.notification
+                            ActiveMediaNotification(
+                                packageName = sbn.packageName,
+                                category = notification?.category,
+                                template = notification?.extras?.getString("android.template")
+                            )
+                        }
+                    )
+                }
+            }
             synchronized(lifecycleLock) {
                 if (listenerConnected &&
                     lifecycleGeneration == requestState.first &&
                     mediaRefreshGate.isCurrent(requestState.second)
                 ) {
+                    if (matchingSourceNotification != null) {
+                        MediaBridge.setMatchingSourceNotification(matchingSourceNotification)
+                    }
                     MediaBridge.attach(active)
                 }
             }
