@@ -27,7 +27,8 @@ data class NoticeItem(
     val otpCode: String? = OtpDetector.extract("$title $text"),
     val actions: List<NoticeAction> = emptyList(),
     val appIcon: Bitmap? = null,
-    val packageName: String = ""
+    val packageName: String = "",
+    val contentIntent: PendingIntent? = null
 ) {
     fun formattedTime(): String {
         return try {
