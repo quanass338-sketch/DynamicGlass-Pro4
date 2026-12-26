@@ -27,6 +27,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle
+            **/*.gradle.kts
+            **/gradle-wrapper.properties
+            **/gradle/libs.versions.toml
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -35,7 +41,10 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Bootstrap and build with Gradle Wrapper
-        run: ./gradlew clean testDebugUnitTest assembleDebug --stacktrace
+        run: ./gradlew --no-daemon clean testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Verify dependency cache supports offline build
+        run: ./gradlew --offline --no-daemon clean testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
