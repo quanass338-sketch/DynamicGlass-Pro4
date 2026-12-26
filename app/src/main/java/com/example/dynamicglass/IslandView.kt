@@ -839,19 +839,61 @@ class IslandView(context: Context) : View(context) {
             drawExpandedMediaShowcase(canvas)
             return
         }
-        val mediaTitle = if (callDominant) CallStateStore.displayLabel() else if (mediaActive && MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 22) else "未在播放"
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+        val currentNotice = NotificationStore.getCurrent()
+        val batterySnapshot = BatteryStatusStore.snapshot()
+        val livePresentation = LiveActivityFormatter.format(LiveActivityStore.snapshot())
+        val mediaTitle = if (callDominant) {
+            CallStateStore.displayLabel()
+        } else when (primaryActivity) {
+            IslandActivityScheduler.Activity.TIMER -> when (TimerStore.state) {
+                TimerStore.State.RUNNING -> "倒计时  ${TimerStore.formattedRemaining()}"
+                TimerStore.State.PAUSED -> "计时已暂停"
+                TimerStore.State.FINISHED -> "计时结束"
+                TimerStore.State.IDLE -> "计时器"
+            }
+            IslandActivityScheduler.Activity.OTP -> "验证码通知"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY ->
+                livePresentation?.category?.takeIf { it.isNotBlank() } ?: "实时活动"
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA ->
+                MediaBridge.title.takeIf { it.isNotBlank() }?.let { truncate(it, 22) } ?: "媒体播放"
+            IslandActivityScheduler.Activity.NOTIFICATION ->
+                currentNotice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 22) }
+                    ?: currentNotice?.appName?.let { truncate(it, 22) } ?: "新通知"
+            IslandActivityScheduler.Activity.BATTERY ->
+                if (batterySnapshot?.charging == true) "正在充电" else "电量状态"
+            IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
+            IslandActivityScheduler.Activity.CALL -> CallStateStore.displayLabel()
+        }
         val artist = if (callDominant) {
             when (CallStateStore.state) {
                 CallStateStore.State.RINGING -> "等待接听 · 请使用系统来电界面"
                 CallStateStore.State.OFFHOOK -> "通话时长  ${CallStateStore.durationLabel()}"
                 CallStateStore.State.ENDED, CallStateStore.State.IDLE -> "通话已结束"
             }
-        } else if (mediaActive && MediaBridge.artist.isNotBlank()) {
-            truncate(MediaBridge.artist, 25)
-        } else if (mediaActive) {
-            if (MediaBridge.isPlaying) "正在播放" else "已暂停"
-        } else {
-            "点击胶囊可收起"
+        } else when (primaryActivity) {
+            IslandActivityScheduler.Activity.TIMER -> when (TimerStore.state) {
+                TimerStore.State.RUNNING -> "正在倒计时"
+                TimerStore.State.PAUSED -> "点击下方按钮继续"
+                TimerStore.State.FINISHED -> "点击关闭计时"
+                TimerStore.State.IDLE -> "计时器待机"
+            }
+            IslandActivityScheduler.Activity.OTP -> "验证码已收到 · 在下方复制"
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY ->
+                livePresentation?.stage?.takeIf { it.isNotBlank() }
+                    ?: livePresentation?.detail?.takeIf { it.isNotBlank() } ?: "活动正在更新"
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA ->
+                MediaBridge.artist.takeIf { it.isNotBlank() }?.let { truncate(it, 25) }
+                    ?: if (MediaBridge.isPlaying) "正在播放" else "已暂停"
+            IslandActivityScheduler.Activity.NOTIFICATION ->
+                currentNotice?.text?.takeIf { it.isNotBlank() }?.let { truncate(it, 48) }
+                    ?: currentNotice?.appName?.let { "${it} · 通知详情见下方" } ?: "暂无通知内容"
+            IslandActivityScheduler.Activity.BATTERY ->
+                batterySnapshot?.detailLabel() ?: "电池状态"
+            IslandActivityScheduler.Activity.IDLE -> "点击胶囊可收起"
+            IslandActivityScheduler.Activity.CALL -> ""
         }
 
         // Calls own the primary row; media controls are suppressed until the call ends.
