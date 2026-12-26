@@ -643,6 +643,35 @@ class IslandView(context: Context) : View(context) {
         drawable.draw(canvas)
     }
 
+    private fun drawMediaActivityIndicator(canvas: Canvas, centerX: Float, centerY: Float, animated: Boolean) {
+        if (!animated) {
+            drawVectorIndicator(canvas, R.drawable.dg_ic_media, centerX, centerY, 16f)
+            return
+        }
+        val phase = android.os.SystemClock.uptimeMillis() / 180.0
+        val barWidth = dp(2.4f)
+        val gap = dp(2f)
+        val heights = FloatArray(5) { index ->
+            val wave = kotlin.math.abs(kotlin.math.sin(phase + index * 0.82))
+            dp(4f + 11f * wave.toFloat())
+        }
+        val paint = accentPaint
+        val previousColor = paint.color
+        val previousAlpha = paint.alpha
+        paint.color = Color.WHITE
+        paint.alpha = 235
+        heights.forEachIndexed { index, height ->
+            val left = centerX + (index - 2) * (barWidth + gap) - barWidth / 2f
+            canvas.drawRoundRect(
+                left, centerY - height / 2f, left + barWidth, centerY + height / 2f,
+                barWidth / 2f, barWidth / 2f, paint
+            )
+        }
+        paint.color = previousColor
+        paint.alpha = previousAlpha
+        if (isAttachedToWindow) postInvalidateDelayed(70L)
+    }
+
     private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
         val x = dp(21f)
         val progress = specialMotionProgress.coerceIn(0f, 1f)
@@ -675,9 +704,11 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.OTP -> {
                 drawVectorIndicator(canvas, R.drawable.dg_ic_otp_shield, x, centerY, 16f)
             }
-            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.PLAYING_MEDIA -> {
+                drawMediaActivityIndicator(canvas, x, centerY, animated = true)
+            }
             IslandActivityScheduler.Activity.PAUSED_MEDIA -> {
-                drawVectorIndicator(canvas, R.drawable.dg_ic_media, x, centerY, 16f)
+                drawMediaActivityIndicator(canvas, x, centerY, animated = false)
             }
             IslandActivityScheduler.Activity.LIVE_ACTIVITY -> {
                 val category = LiveActivityFormatter.format(LiveActivityStore.snapshot())
