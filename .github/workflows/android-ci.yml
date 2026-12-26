@@ -46,6 +46,24 @@ jobs:
       - name: Verify dependency cache supports offline build
         run: ./gradlew --offline --no-daemon clean testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Verify APK is offline-capable and bundles special animations
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          echo "Checking merged APK permissions..."
+          "$AAPT" dump permissions "$APK" | tee /tmp/dynamicglass-permissions.txt
+          if grep -q "android.permission.INTERNET" /tmp/dynamicglass-permissions.txt; then
+            echo "Unexpected INTERNET permission found in APK."
+            exit 1
+          fi
+          echo "Checking packaged animation resources..."
+          unzip -l "$APK" | tee /tmp/dynamicglass-apk-files.txt
+          grep -q "res/drawable/dg_avd_call_pulse.xml" /tmp/dynamicglass-apk-files.txt
+          grep -q "res/drawable/dg_avd_otp_pulse.xml" /tmp/dynamicglass-apk-files.txt
+          grep -q "res/animator/dg_call_pulse_scale_x.xml" /tmp/dynamicglass-apk-files.txt
+          grep -q "res/animator/dg_otp_pulse_scale_x.xml" /tmp/dynamicglass-apk-files.txt
+
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
