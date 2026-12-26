@@ -691,7 +691,6 @@ class IslandView(context: Context) : View(context) {
         val previousAlpha = paint.alpha
         val totalWidth = barCount * barWidth + (barCount - 1) * gap
         repeat(barCount) { index ->
-            val offset = index - (barCount - 1) / 2f
             val waveA = kotlin.math.abs(kotlin.math.sin(wavePhase + index * 0.72))
             val waveB = kotlin.math.abs(kotlin.math.sin(wavePhase * 0.57 + index * 1.13))
             val amplitude = (waveA * 0.68 + waveB * 0.32).toFloat()
