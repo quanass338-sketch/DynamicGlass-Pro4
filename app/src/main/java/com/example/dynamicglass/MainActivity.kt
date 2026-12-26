@@ -38,9 +38,9 @@ class MainActivity : Activity() {
         override fun run() {
             if (isFinishing || isDestroyed) return
             updateStatusViews()
-            if (IslandService.isRunning && Settings.canDrawOverlays(this@MainActivity)) {
+            if (IslandService.isRunning && isAccessibilityServiceEnabled()) {
                 startVerifyAttempts = 0
-                Toast.makeText(this@MainActivity, "灵动岛服务已成功运行", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "无障碍灵动岛服务已成功运行", Toast.LENGTH_SHORT).show()
                 return
             }
             startVerifyAttempts++
@@ -114,17 +114,16 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun notifyServiceRefresh() {
-        if (!IslandService.isRunning || !Settings.canDrawOverlays(this)) return
+        if (!IslandService.isRunning) return
         try {
             startService(Intent(this, IslandService::class.java).apply { action = IslandService.ACTION_REFRESH })
         } catch (_: Exception) { }
     }
 
     private fun updateStatusViews() {
-        val overlayGranted = Settings.canDrawOverlays(this)
         val noticeEnabled = isNotificationListenerEnabled()
         val noticeConnected = NotificationStore.isPermissionGranted
-        val running = IslandService.isRunning && overlayGranted
+        val running = IslandService.isRunning && accessibilityEnabled
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val accessibilityEnabled = isAccessibilityServiceEnabled()
         val currentTheme = GlassTheme.getCurrent(this)
@@ -138,7 +137,7 @@ class MainActivity : Activity() {
             text = "服务：${if (running) "运行中" else "未运行"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText\n通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
             // Green means the core notification path and optional live-activity
             // reader are both ready; do not show a fully-ready state prematurely.
-            setTextColor(if (running && overlayGranted && noticeEnabled && noticeConnected && accessibilityEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
+            setTextColor(if (running && noticeEnabled && noticeConnected) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
         themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
@@ -177,10 +176,9 @@ class MainActivity : Activity() {
         addFull(label("运行与权限状态", 17f))
         statusLabel = label("", 12f, 0xFFFFB74D.toInt()).also(::addFull)
 
-        addFull(button("1. 授权悬浮窗权限") {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else Toast.makeText(this, "悬浮窗权限已开启", Toast.LENGTH_SHORT).show()
+        addFull(button("1. 开启无障碍窗口服务（必需）") {
+            if (!isAccessibilityServiceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            else Toast.makeText(this, "无障碍窗口服务已开启", Toast.LENGTH_SHORT).show()
         })
         addFull(button("2. 开启通知和媒体读取权限") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -205,8 +203,8 @@ class MainActivity : Activity() {
             }
         })
         addFull(button("启动灵动岛服务") {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "请先授权悬浮窗权限", Toast.LENGTH_LONG).show()
+            if (!isAccessibilityServiceEnabled()) {
+                Toast.makeText(this, "请先在系统无障碍设置中开启 Dynamic Glass 活动读取服务", Toast.LENGTH_LONG).show()
             } else try {
                 val intent = Intent(this, IslandService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
@@ -246,7 +244,7 @@ class MainActivity : Activity() {
             updateStatusViews()
         }.also(::addFull)
 
-        addFull(label("提示：外屏受厂商 One UI 策略限制，普通悬浮窗仅保证在内屏正常工作；开机自启亦可能受后台限制。",
+        addFull(label("提示：胶囊窗口由无障碍服务承载，不需要单独授权普通悬浮窗；外屏仍受 One UI 窗口策略限制。",
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
