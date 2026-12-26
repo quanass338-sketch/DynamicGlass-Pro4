@@ -13,6 +13,7 @@ object LiveActivityParser {
         RegexOption.IGNORE_CASE
     )
     private val distancePattern = Regex("\\d+(?:\\.\\d+)?\\s*(?:米|公里|m|km)", RegexOption.IGNORE_CASE)
+    private val platePattern = Regex("[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,6}", RegexOption.IGNORE_CASE)
 
     fun parse(category: String, raw: String): LiveActivityContent {
         val tokens = raw.split(Regex("[·|\\n\\r]+"))
@@ -55,11 +56,13 @@ object LiveActivityParser {
     }
 
     private fun parseRide(tokens: List<String>, all: String): LiveActivityContent {
+        val plate = platePattern.find(all)?.value
         val driver = find(all, listOf("司机[:：]\\s*[^·]{1,16}"))
             ?.replace(Regex("^司机[:：]\\s*", RegexOption.IGNORE_CASE), "")
+            ?.replace(platePattern, "")
+            ?.replace(Regex("[（()）]"), "")
             ?.trim()
             ?.takeIf { it.isNotBlank() && it.length <= 16 }
-        val plate = find(all, listOf("[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,6}"))
         val status = find(all, listOf(
             "正在前往.{0,16}", "前往上车点", "已到达上车点", "行程中", "已接单",
             "预计.{0,10}到达", "等待上车", "司机已接单", "司机正在赶来"
