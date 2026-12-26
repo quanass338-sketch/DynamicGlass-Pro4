@@ -186,6 +186,9 @@ class IslandService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
+            // A stable window title makes this overlay identifiable in system
+            // diagnostics and OEM window-management reports.
+            setTitle("DynamicGlass Pro 5.0 Island")
             val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean("bottom_position", false)
             gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
