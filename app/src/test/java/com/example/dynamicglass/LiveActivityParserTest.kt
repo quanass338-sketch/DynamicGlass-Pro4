@@ -53,6 +53,21 @@ class LiveActivityParserTest {
         assertEquals("茶颜悦色", result.detail)
     }
 
+    @Test fun rideDriverAndPlateAreSeparatedWhenTheyShareOneToken() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "司机：李师傅（粤B12345） · 预计 5 分钟到达"
+        )
+        assertEquals("李师傅 · 粤B12345", result.detail)
+        assertTrue(result.headline.contains("预计 5 分钟到达"))
+    }
+
+    @Test fun rideStatusTextIsNotMistakenForDriverName() {
+        val result = LiveActivityParser.parse("打车", "司机正在赶来 · 预计 5 分钟到达")
+        assertEquals("行程状态更新", result.detail)
+        assertTrue(result.headline.contains("司机正在赶来"))
+    }
+
 
     @Test fun musicFallbackIsStableForSparseLabels() {
         val result = LiveActivityParser.parse("音乐", "播放 · 暂停")
