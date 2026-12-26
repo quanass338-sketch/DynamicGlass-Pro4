@@ -182,6 +182,7 @@ class MainActivity : Activity() {
         addFull(button("2. 开启通知和媒体读取权限") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+        addFull(button("3. 配置普通通知应用白名单") { showNotificationAllowlistDialog() })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
         addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
@@ -244,6 +245,45 @@ class MainActivity : Activity() {
             val target = ComponentName(this, DynamicGlassAccessibilityService::class.java).flattenToString()
             enabled.split(':').any { it.equals(target, ignoreCase = true) }
         } catch (_: Exception) { false }
+    }
+
+    private fun showNotificationAllowlistDialog() {
+        val apps = NotificationAppAllowlist.getApps(this)
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "没有找到可选择的已安装应用", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val availablePackages = apps.map { it.packageName }.toSet()
+        val selected = NotificationAppAllowlist.getSelected(this, availablePackages).toMutableSet()
+        val checks = apps.map { app ->
+            CheckBox(this).apply {
+                text = app.label
+                isChecked = selected.contains(app.packageName)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
+                }
+            }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            checks.forEach { addView(it) }
+        }
+        val scroll = ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this)
+            .setTitle("普通通知应用白名单")
+            .setMessage("仅显示勾选应用的普通通知。首次使用默认允许所有应用；活动读取白名单不受影响。")
+            .setView(scroll)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("全选") { _, _ ->
+                NotificationAppAllowlist.saveSelected(this, availablePackages)
+                Toast.makeText(this, "已允许所有可选应用", Toast.LENGTH_SHORT).show()
+            }
+            .setPositiveButton("保存") { _, _ ->
+                NotificationAppAllowlist.saveSelected(this, selected)
+                Toast.makeText(this, "普通通知白名单已保存", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showActivityAllowlistDialog() {
