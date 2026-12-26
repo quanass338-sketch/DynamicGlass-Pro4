@@ -102,8 +102,9 @@ object NotificationStore {
         val sanitized = sanitize(item) ?: return
         synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
-            val wasSelectedOtp = selectedKey == sanitized.key &&
-                items.firstOrNull { it.key == sanitized.key }?.otpCode != null
+            val previousItem = items.firstOrNull { it.key == sanitized.key }
+            val previousWasOtp = previousItem?.otpCode != null
+            val wasSelectedOtp = selectedKey == sanitized.key && previousWasOtp
 
             // A newly posted update makes an older undo snapshot for this key stale.
             if (recentlyDismissed?.key == sanitized.key) recentlyDismissed = null
@@ -118,13 +119,14 @@ object NotificationStore {
 
             // OTPs take focus while active. When the same notification stops
             // containing a code, return to the exact notice selected beforehand.
-            val restoreKey = if (wasSelectedOtp && sanitized.otpCode == null) selectionBeforeOtp else null
+            val otpEnded = previousWasOtp && sanitized.otpCode == null
+            val restoreKey = if (otpEnded && wasSelectedOtp) selectionBeforeOtp else null
             val preferredKey = when {
                 sanitized.otpCode != null -> sanitized.key
                 restoreKey != null -> restoreKey
                 else -> selectedKey
             }
-            if (restoreKey != null) selectionBeforeOtp = null
+            if (otpEnded) selectionBeforeOtp = null
             currentIndex = preferredKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             clampIndexLocked()
