@@ -74,7 +74,11 @@ class IslandService : Service() {
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (context != null) BatteryStatusStore.update(context, intent)
+            if (context == null || intent?.action != Intent.ACTION_BATTERY_CHANGED) return
+            val previous = BatteryStatusStore.snapshot()
+            BatteryStatusStore.update(context, intent)
+            val next = BatteryStatusStore.snapshot() ?: return
+            handleBatteryAlerts(previous, next)
         }
     }
 
@@ -401,13 +405,68 @@ class IslandService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun handleBatteryAlerts(previous: BatterySnapshot?, next: BatterySnapshot) {
+        val prefs = getSharedPreferences(BatteryAlertPolicy.PREFS_NAME, MODE_PRIVATE)
+        val alerts = BatteryAlertPolicy.evaluate(
+            previous = previous,
+            next = next,
+            lowEnabled = prefs.getBoolean(BatteryAlertPolicy.KEY_LOW_ENABLED, false),
+            fullEnabled = prefs.getBoolean(BatteryAlertPolicy.KEY_FULL_ENABLED, false),
+            lowThreshold = prefs.getInt(
+                BatteryAlertPolicy.KEY_LOW_THRESHOLD, BatteryAlertPolicy.DEFAULT_LOW_THRESHOLD
+            )
+        )
+        alerts.forEach { alert ->
+            val title: String
+            val message: String
+            when (alert) {
+                BatteryAlertPolicy.Alert.LOW_BATTERY -> {
+                    title = "电量偏低"
+                    message = "当前电量 ${next.levelPercent}%，请及时充电。"
+                }
+                BatteryAlertPolicy.Alert.FULLY_CHARGED -> {
+                    title = "电池已充满"
+                    message = "电量已达到 ${next.levelPercent}%，可以断开充电器。"
+                }
+            }
+            try {
+                val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Notification.Builder(this, BATTERY_ALERT_CHANNEL_ID)
+                } else Notification.Builder(this)
+                val openApp = PendingIntent.getActivity(
+                    this, 7300 + alert.ordinal, Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle(title)
+                    .setContentText(message)
+                    .setAutoCancel(true)
+                    .setContentIntent(openApp)
+                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setDefaults(Notification.DEFAULT_ALL)
+                getSystemService(NotificationManager::class.java)
+                    .notify(BATTERY_ALERT_NOTIFICATION_ID + alert.ordinal, builder.build())
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not post battery alert", e)
+            }
+        }
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, "Dynamic Glass Pro 5.0",
                 NotificationManager.IMPORTANCE_LOW).apply {
                 description = "保持灵动岛悬浮窗服务运行"
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val batteryChannel = NotificationChannel(
+                BATTERY_ALERT_CHANNEL_ID, "电池提醒", NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "在电量偏低或充电完成时提醒"
+            }
+            getSystemService(NotificationManager::class.java).apply {
+                createNotificationChannel(channel)
+                createNotificationChannel(batteryChannel)
+            }
         }
     }
 
@@ -501,6 +560,8 @@ class IslandService : Service() {
         const val ACTION_MEDIA_PREVIOUS = "com.example.dynamicglass.ACTION_MEDIA_PREVIOUS"
         const val ACTION_TIMER_TOGGLE = "com.example.dynamicglass.ACTION_TIMER_TOGGLE"
         private const val CHANNEL_ID = "dynamic_glass_service"
+        private const val BATTERY_ALERT_CHANNEL_ID = "dynamic_glass_battery_alerts"
+        private const val BATTERY_ALERT_NOTIFICATION_ID = 7300
         private const val NOTIFICATION_ID = 7001
         private const val MAX_RECOVERY_ATTEMPTS = 3
         private const val RECOVERY_INITIAL_DELAY_MS = 700L
