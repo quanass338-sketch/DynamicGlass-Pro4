@@ -41,8 +41,14 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
             }
         }
         val summary = parts.joinToString(" · ").take(320)
-        if (summary.isNotBlank()) LiveActivityStore.update(packageName, category, summary)
-        else LiveActivityStore.clear(packageName)
+        if (summary.isNotBlank()) {
+            LiveActivityStore.update(
+                packageName,
+                category,
+                summary,
+                isForegroundContext = event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+            )
+        } else LiveActivityStore.clear(packageName)
     }
 
     private fun collectVisibleLabels(node: AccessibilityNodeInfo, output: MutableSet<String>, depth: Int) {
@@ -61,7 +67,13 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
 }
 
 object LiveActivityStore {
-    data class Snapshot(val packageName: String, val category: String, val text: String, val updatedAt: Long)
+    data class Snapshot(
+        val packageName: String,
+        val category: String,
+        val text: String,
+        val updatedAt: Long,
+        val isForegroundContext: Boolean = true
+    )
 
     private const val STALE_AFTER_MS = 45_000L
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -87,15 +99,23 @@ object LiveActivityStore {
         return value
     }
 
-    fun update(packageName: String, category: String, text: String) {
+    fun update(
+        packageName: String,
+        category: String,
+        text: String,
+        isForegroundContext: Boolean = true
+    ) {
         val normalized = text.trim().take(320)
         if (normalized.isBlank()) {
             clear(packageName)
             return
         }
         val old = current
-        val changed = old == null || old.packageName != packageName || old.category != category || old.text != normalized
-        current = Snapshot(packageName, category, normalized, System.currentTimeMillis())
+        val changed = old == null || old.packageName != packageName || old.category != category ||
+            old.text != normalized || old.isForegroundContext != isForegroundContext
+        current = Snapshot(
+            packageName, category, normalized, System.currentTimeMillis(), isForegroundContext
+        )
         expiryHandler.removeCallbacks(expiryRunnable)
         expiryHandler.postDelayed(expiryRunnable, STALE_AFTER_MS)
         if (changed) notifyListeners()
