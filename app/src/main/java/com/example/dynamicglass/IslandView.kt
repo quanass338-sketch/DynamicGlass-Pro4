@@ -13,12 +13,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Toast
@@ -107,6 +109,7 @@ class IslandView(context: Context) : View(context) {
     }
 
     private val capsuleRect = RectF()
+    private val capsuleClipPath = Path()
     private val prevMediaRect = RectF()
     private val playMediaRect = RectF()
     private val nextMediaRect = RectF()
@@ -268,8 +271,27 @@ class IslandView(context: Context) : View(context) {
         return true
     }
 
+    private val touchRegionListener = ViewTreeObserver.OnComputeInternalInsetsListener { info ->
+        if (width > 0 && height > 0) {
+            // Reserve the top edge for the system notification-shade gesture.
+            // The overlay remains interactive below the status-bar swipe strip.
+            val topGestureInset = dp(24f).toInt().coerceAtMost(height)
+            val touchPath = Path().apply {
+                addRoundRect(
+                    RectF(0f, topGestureInset.toFloat(), width.toFloat(), height.toFloat()),
+                    dp(28f), dp(28f), Path.Direction.CW
+                )
+            }
+            val clip = Region(0, 0, width, height)
+            val touchRegion = Region().apply { setPath(touchPath, clip) }
+            info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            info.touchableRegion.set(touchRegion)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        viewTreeObserver.addOnComputeInternalInsetsListener(touchRegionListener)
         NotificationStore.addListener(stateUpdateListener)
         MediaBridge.addListener(stateUpdateListener)
         BatteryStatusStore.addListener(stateUpdateListener)
@@ -281,6 +303,9 @@ class IslandView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        if (viewTreeObserver.isAlive) {
+            viewTreeObserver.removeOnComputeInternalInsetsListener(touchRegionListener)
+        }
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
@@ -357,7 +382,7 @@ class IslandView(context: Context) : View(context) {
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
         val liveActivityActive = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY
-        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) (screenWidthDp - 64).coerceIn(260, 304).toFloat() else (baseWidthDp + 112).coerceAtMost((screenWidthDp - 48).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
         val expandedHeightDp = when {
             MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant() -> 238f
@@ -455,12 +480,15 @@ class IslandView(context: Context) : View(context) {
         super.onDraw(canvas)
         val pressSave = canvas.save()
         canvas.scale(capsulePressScale, capsulePressScale, width / 2f, height / 2f)
-        val radius = if (expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) dp(34f) else height / 2f
+        // Keep one continuous rounded silhouette through the whole morph.
+        val radius = minOf(height / 2f, dp(30f))
+        capsuleClipPath.reset()
+        capsuleClipPath.addRoundRect(capsuleRect, radius, radius, Path.Direction.CW)
 
         // Flat Dynamic Island finish: opaque pure-black surface with no glass
         // tint, gradient, reflective rim, glow, or decorative border.
         backgroundPaint.color = Color.BLACK
-        canvas.drawRoundRect(capsuleRect, radius, radius, backgroundPaint)
+        canvas.drawPath(capsuleClipPath, backgroundPaint)
 
         // Keep theme accent colors for media progress and controls only.
         accentPaint.color = GlassTheme.getCurrent(context).accentColor
@@ -474,13 +502,13 @@ class IslandView(context: Context) : View(context) {
         // Both visual states stay clipped to the same black capsule silhouette.
         if (collapsedAlpha > 0) {
             val save = canvas.saveLayerAlpha(capsuleRect, collapsedAlpha)
-            canvas.clipRect(capsuleRect)
+            canvas.clipPath(capsuleClipPath)
             drawCollapsed(canvas)
             canvas.restoreToCount(save)
         }
         if (expandedAlpha > 0) {
             val save = canvas.saveLayerAlpha(capsuleRect, expandedAlpha)
-            canvas.clipRect(capsuleRect)
+            canvas.clipPath(capsuleClipPath)
             drawExpanded(canvas)
             canvas.restoreToCount(save)
         }
