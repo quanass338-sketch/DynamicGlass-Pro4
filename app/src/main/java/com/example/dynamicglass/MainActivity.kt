@@ -67,6 +67,12 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Android API; retained for the system document picker callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        SupportCenter.handleApkSelection(this, requestCode, resultCode, data)
+    }
+
     override fun onResume() {
         super.onResume()
         updateStatusViews()
