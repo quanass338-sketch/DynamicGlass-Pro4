@@ -44,6 +44,17 @@ class IslandActivitySchedulerTest {
     }
 
     @Test
+    fun mediaShowcaseOnlyAppearsWhenMediaWinsPriority() {
+        assertEquals(true, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.PLAYING_MEDIA))
+        assertEquals(true, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.PAUSED_MEDIA))
+        assertEquals(false, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.LIVE_ACTIVITY))
+        assertEquals(false, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.NOTIFICATION))
+        assertEquals(false, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.TIMER))
+        assertEquals(false, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.OTP))
+        assertEquals(false, IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.Activity.CALL))
+    }
+
+    @Test
     fun playingMediaWinsOverNoticeAndPausedMedia() {
         assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA,
             resolve(playing = true, notification = true, paused = true, battery = true))
