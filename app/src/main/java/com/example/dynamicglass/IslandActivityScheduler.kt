@@ -10,16 +10,40 @@ object IslandActivityScheduler {
     }
 
     fun primaryActivity(): Activity {
-        if (CallStateStore.state != CallStateStore.State.IDLE) return Activity.CALL
-        if (TimerStore.state != TimerStore.State.IDLE) return Activity.TIMER
         val notice = NotificationStore.getCurrent()
-        if (notice?.otpCode != null) return Activity.OTP
-        if (LiveActivityStore.snapshot() != null) return Activity.LIVE_ACTIVITY
-        if (MediaBridge.hasActiveSession && MediaBridge.isPlaying) return Activity.PLAYING_MEDIA
-        if (notice != null) return Activity.NOTIFICATION
-        if (MediaBridge.hasActiveSession) return Activity.PAUSED_MEDIA
-        if (BatteryStatusStore.snapshot() != null) return Activity.BATTERY
-        return Activity.IDLE
+        val hasMediaSession = MediaBridge.hasActiveSession
+        return resolvePrimaryActivity(
+            hasCall = CallStateStore.state != CallStateStore.State.IDLE,
+            hasTimer = TimerStore.state != TimerStore.State.IDLE,
+            hasOtp = notice?.otpCode != null,
+            hasLiveActivity = LiveActivityStore.snapshot() != null,
+            hasPlayingMedia = hasMediaSession && MediaBridge.isPlaying,
+            hasNotification = notice != null,
+            hasPausedMedia = hasMediaSession,
+            hasBattery = BatteryStatusStore.snapshot() != null
+        )
+    }
+
+    /** Pure priority resolver, separated so the complete ordering can be unit-tested. */
+    internal fun resolvePrimaryActivity(
+        hasCall: Boolean,
+        hasTimer: Boolean,
+        hasOtp: Boolean,
+        hasLiveActivity: Boolean,
+        hasPlayingMedia: Boolean,
+        hasNotification: Boolean,
+        hasPausedMedia: Boolean,
+        hasBattery: Boolean
+    ): Activity = when {
+        hasCall -> Activity.CALL
+        hasTimer -> Activity.TIMER
+        hasOtp -> Activity.OTP
+        hasLiveActivity -> Activity.LIVE_ACTIVITY
+        hasPlayingMedia -> Activity.PLAYING_MEDIA
+        hasNotification -> Activity.NOTIFICATION
+        hasPausedMedia -> Activity.PAUSED_MEDIA
+        hasBattery -> Activity.BATTERY
+        else -> Activity.IDLE
     }
 
     fun isCallDominant(): Boolean = primaryActivity() == Activity.CALL
