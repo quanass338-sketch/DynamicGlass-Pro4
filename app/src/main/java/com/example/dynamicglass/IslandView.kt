@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -39,6 +40,10 @@ import kotlin.math.sin
 class IslandView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
+    private val ringingCallDrawable: AnimatedVectorDrawable? by lazy {
+        (resources.getDrawable(R.drawable.dg_avd_call_pulse, context.theme) as? AnimatedVectorDrawable)
+            ?.also { it.callback = this }
+    }
 
     private var expanded = false
     private var expansionProgress = 0f
@@ -212,6 +217,7 @@ class IslandView(context: Context) : View(context) {
     private val callStateListener: () -> Unit = {
         if (!isPaused) {
             syncSpecialAnimation()
+            syncCallPulseAnimation()
             val currentCallState = CallStateStore.state
             if (lastCallState == CallStateStore.State.IDLE &&
                 currentCallState != CallStateStore.State.IDLE) {
@@ -290,6 +296,7 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.addListener(stateUpdateListener)
         callStateListener()
         syncSpecialAnimation()
+        syncCallPulseAnimation()
         startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
     }
@@ -302,6 +309,7 @@ class IslandView(context: Context) : View(context) {
         CallStateStore.removeListener(callStateListener)
         LiveActivityStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
+        ringingCallDrawable?.stop()
         val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
         detachedTransition?.cancel()
@@ -333,6 +341,7 @@ class IslandView(context: Context) : View(context) {
 
     fun pauseAnimation() {
         isPaused = true
+        ringingCallDrawable?.stop()
         handler.removeCallbacks(animRunnable)
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
@@ -347,6 +356,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) return
         isPaused = false
         syncSpecialAnimation()
+        syncCallPulseAnimation()
         startExpansionSpringIfNeeded()
         scheduleAnimationLoop()
         callStateListener()
@@ -689,6 +699,15 @@ class IslandView(context: Context) : View(context) {
         if (isAttachedToWindow) postInvalidateDelayed(70L)
     }
 
+    private fun syncCallPulseAnimation() {
+        val drawable = ringingCallDrawable ?: return
+        if (isAttachedToWindow && !isPaused && CallStateStore.state == CallStateStore.State.RINGING) {
+            if (!drawable.isRunning) drawable.start()
+        } else if (drawable.isRunning) {
+            drawable.stop()
+        }
+    }
+
     private fun drawSpecialIndicator(canvas: Canvas, activity: IslandActivityScheduler.Activity, centerY: Float) {
         val x = dp(21f)
         val progress = specialMotionProgress.coerceIn(0f, 1f)
@@ -707,8 +726,20 @@ class IslandView(context: Context) : View(context) {
                     accentPaint.alpha = ((1f - progress) * 150f).toInt().coerceIn(0, 150)
                     canvas.drawCircle(x, centerY, dp(5f + 7f * progress), accentPaint)
                     accentPaint.alpha = previousAlpha
+                    val drawable = ringingCallDrawable
+                    if (drawable != null) {
+                        val size = dp(16f).toInt()
+                        drawable.setBounds(
+                            (x - size / 2f).toInt(), (centerY - size / 2f).toInt(),
+                            (x + size / 2f).toInt(), (centerY + size / 2f).toInt()
+                        )
+                        drawable.draw(canvas)
+                    } else {
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_call, x, centerY, 16f)
+                    }
+                } else {
+                    drawVectorIndicator(canvas, R.drawable.dg_ic_call, x, centerY, 16f)
                 }
-                drawVectorIndicator(canvas, R.drawable.dg_ic_call, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.BATTERY -> {
                 val icon = if (BatteryStatusStore.snapshot()?.charging == true) {
