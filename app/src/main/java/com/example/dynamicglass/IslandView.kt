@@ -184,6 +184,8 @@ class IslandView(context: Context) : View(context) {
             syncAlbumArtTransition()
             syncLiveActivityTransition()
             syncSpecialAnimation()
+            syncCallPulseAnimation()
+            syncOtpPulseAnimation()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
