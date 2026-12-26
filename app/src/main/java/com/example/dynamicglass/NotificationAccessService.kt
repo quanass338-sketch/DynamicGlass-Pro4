@@ -160,7 +160,7 @@ class NotificationAccessService : NotificationListenerService() {
             ownPackage = packageName,
             title = title,
             text = text
-        )
+        ) || !NotificationAppAllowlist.isAllowed(this, sbn.packageName)
     }
 
     private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
