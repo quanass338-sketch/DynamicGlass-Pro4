@@ -68,6 +68,51 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun removingOtpRestoresPreviouslySelectedNotification() {
+        NotificationStore.replaceAll(
+            listOf(notice("newest", timestamp = 300L), notice("chosen", timestamp = 200L), notice("oldest", timestamp = 100L))
+        )
+        NotificationStore.next()
+        assertEquals("chosen", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.addOrUpdate(otpNotice("otp-system", 400L))
+        assertEquals("otp-system", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.removeByKey("otp-system")
+        assertEquals("chosen", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
+    fun dismissingOtpRestoresPreviouslySelectedNotification() {
+        NotificationStore.replaceAll(
+            listOf(notice("newest", timestamp = 300L), notice("chosen", timestamp = 200L))
+        )
+        NotificationStore.next()
+        NotificationStore.addOrUpdate(otpNotice("otp-hidden", 400L))
+
+        assertTrue(NotificationStore.dismissCurrent())
+        assertEquals("chosen", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
+    fun otpUpdateWithoutCodeRestoresPreviouslySelectedNotification() {
+        NotificationStore.replaceAll(
+            listOf(notice("newest", timestamp = 300L), notice("chosen", timestamp = 200L))
+        )
+        NotificationStore.next()
+        NotificationStore.addOrUpdate(otpNotice("otp-update", 400L))
+        NotificationStore.addOrUpdate(
+            NoticeItem(
+                key = "otp-update", appName = "Messages", title = "Message",
+                text = "No verification code now", isCall = false, timestamp = 500L,
+                packageName = "messages"
+            )
+        )
+
+        assertEquals("chosen", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
     fun addOrUpdate_enforcesQueueLimit() {
         NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
 
@@ -292,6 +337,16 @@ class NotificationStoreTest {
             executor.shutdownNow()
         }
     }
+
+    private fun otpNotice(key: String, timestamp: Long) = NoticeItem(
+        key = key,
+        appName = "Messages",
+        title = "验证码 482916",
+        text = "您的验证码为 482916",
+        isCall = false,
+        timestamp = timestamp,
+        packageName = "messages"
+    )
 
     private fun notice(
         key: String,
