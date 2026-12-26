@@ -23,6 +23,22 @@ class LiveActivityParserTest {
         assertEquals("蜜雪冰城", result.detail)
     }
 
+    @Test fun parsesRideStatusDriverAndPlate() {
+        val result = LiveActivityParser.parse(
+            "打车",
+            "司机正在赶来 · 司机：张师傅 · 湘A12345"
+        )
+        assertTrue(result.headline.contains("司机正在赶来"))
+        assertTrue(result.detail.contains("张师傅"))
+        assertTrue(result.detail.contains("湘A12345"))
+    }
+
+    @Test fun deliveryCompletionKeepsMerchantAsDetail() {
+        val result = LiveActivityParser.parse("外卖", "订单已完成 · 茶颜悦色")
+        assertEquals("订单已完成", result.headline)
+        assertEquals("茶颜悦色", result.detail)
+    }
+
     @Test fun musicFallbackIsStableForSparseLabels() {
         val result = LiveActivityParser.parse("音乐", "播放 · 暂停")
         assertEquals("正在播放", result.headline)
