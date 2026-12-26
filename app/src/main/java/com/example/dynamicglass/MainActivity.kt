@@ -22,6 +22,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.text.InputType
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE) }
@@ -129,6 +130,7 @@ class MainActivity : Activity() {
         val overlayActive = IslandService.isOverlayActive && overlayGranted
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val accessibilityEnabled = isAccessibilityServiceEnabled()
+        val liveUpdateText = liveUpdatePermissionText()
         val currentTheme = GlassTheme.getCurrent(this)
         val isBottom = prefs.getBoolean("bottom_position", false)
         val noticeText = when {
@@ -137,7 +139,7 @@ class MainActivity : Activity() {
             else -> "未授权"
         }
         statusLabel?.apply {
-            text = "服务：${if (serviceActive) "运行中" else "未运行"}  |  显示：${if (overlayActive) "自定义胶囊" else if (serviceActive) "系统通知模式" else "未启动"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}"
+            text = "服务：${if (serviceActive) "运行中" else "未运行"}  |  显示：${if (overlayActive) "自定义胶囊" else if (serviceActive) "系统通知模式" else "未启动"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}  |  锁屏活动：$liveUpdateText"
             setTextColor(if (serviceActive && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
@@ -186,6 +188,7 @@ class MainActivity : Activity() {
         addFull(button("4. 配置电量提醒") { showBatteryAlertDialog() })
         addFull(button("5. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
         addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        addFull(button("6. 配置锁屏实时活动权限") { openLiveUpdateSettings() })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
@@ -238,6 +241,40 @@ class MainActivity : Activity() {
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun liveUpdatePermissionText(): String {
+        if (Build.VERSION.SDK_INT < 36) return "需要 Android 16+"
+        return try {
+            val manager = getSystemService(android.app.NotificationManager::class.java)
+            val channel = manager.getNotificationChannel(IslandService.LIVE_UPDATE_CHANNEL_ID)
+            when {
+                channel?.importance == android.app.NotificationManager.IMPORTANCE_MIN -> "通知渠道被禁用"
+                NotificationManagerCompat.from(this).canPostPromotedNotifications() -> "已允许"
+                else -> "未授权"
+            }
+        } catch (_: Exception) {
+            "状态不可用"
+        }
+    }
+
+    private fun openLiveUpdateSettings() {
+        if (Build.VERSION.SDK_INT < 36) {
+            Toast.makeText(this, "锁屏实时活动需要 Android 16 或更高版本", Toast.LENGTH_LONG).show()
+            return
+        }
+        val promotionSettings = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        try {
+            if (promotionSettings.resolveActivity(packageManager) != null) {
+                startActivity(promotionSettings)
+            } else {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "系统未提供实时活动权限页面，请在应用通知设置中检查", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
