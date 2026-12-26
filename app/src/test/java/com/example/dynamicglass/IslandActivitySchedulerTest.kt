@@ -74,6 +74,16 @@ class IslandActivitySchedulerTest {
     }
 
     @Test
+    fun finishedTimerReleasesPrimaryIslandPriority() {
+        assertEquals(true, IslandActivityScheduler.isTimerPriorityActive(isRunning = true, isPaused = false))
+        assertEquals(true, IslandActivityScheduler.isTimerPriorityActive(isRunning = false, isPaused = true))
+        assertEquals(false, IslandActivityScheduler.isTimerPriorityActive(isRunning = false, isPaused = false))
+        // Once FINISHED, the scheduler can reveal an underlying activity.
+        assertEquals(IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+            resolve(timer = false, live = true, notification = true))
+    }
+
+    @Test
     fun fallbackMediaPresentationIgnoresStoppedSessions() {
         assertEquals(true, IslandActivityScheduler.hasMediaPresentation(isPlaying = true, hasPausedMedia = false))
         assertEquals(true, IslandActivityScheduler.hasMediaPresentation(isPlaying = false, hasPausedMedia = true))
