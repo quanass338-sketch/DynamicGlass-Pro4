@@ -74,6 +74,13 @@ class IslandActivitySchedulerTest {
     }
 
     @Test
+    fun fallbackMediaPresentationIgnoresStoppedSessions() {
+        assertEquals(true, IslandActivityScheduler.hasMediaPresentation(isPlaying = true, hasPausedMedia = false))
+        assertEquals(true, IslandActivityScheduler.hasMediaPresentation(isPlaying = false, hasPausedMedia = true))
+        assertEquals(false, IslandActivityScheduler.hasMediaPresentation(isPlaying = false, hasPausedMedia = false))
+    }
+
+    @Test
     fun playingMediaWinsOverNoticeAndPausedMedia() {
         assertEquals(IslandActivityScheduler.Activity.PLAYING_MEDIA,
             resolve(playing = true, notification = true, paused = true, battery = true))
