@@ -244,7 +244,7 @@ class IslandView(context: Context) : View(context) {
                 BatteryStatusStore.snapshot()?.charging == true -> 160L
                 else -> return
             }
-            if (theme.isAnimated) {
+            if (theme.isAnimated || BatteryStatusStore.snapshot()?.charging == true) {
                 phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
@@ -344,6 +344,12 @@ class IslandView(context: Context) : View(context) {
         isPaused = false
         syncPlaybackStateTransition()
         syncPrimaryActivityTransition()
+        val currentNotice = NotificationStore.queueSnapshot().current
+        val previousNotice = observedNoticeSnapshot
+        if (currentNotice?.key != previousNotice?.key) {
+            observedNoticeSnapshot = currentNotice
+            if (currentNotice != null) animateNotificationArrival(previousNotice, currentNotice)
+        }
         scheduleAnimationLoop()
         callStateListener()
         invalidate()
