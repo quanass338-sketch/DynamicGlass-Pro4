@@ -1351,6 +1351,11 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    /** Collapse the expanded popup when accessibility reports a tap in another app. */
+    fun collapseForOutsideTap() {
+        if (expanded) setExpandedState(false)
+    }
+
     private fun setExpandedState(targetExpanded: Boolean) {
         if (expanded == targetExpanded && expansionAnimator?.isRunning != true) return
         expanded = targetExpanded
