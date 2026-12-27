@@ -202,6 +202,7 @@ class IslandView(context: Context) : View(context) {
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncBatteryConnectionTransition()
+            syncBatteryAnimation()
             syncAlbumArtTransition()
             syncNotificationIconAnimation()
             syncLiveActivityTransition()
@@ -332,6 +333,7 @@ class IslandView(context: Context) : View(context) {
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
         lastBatteryPluggedIn = BatteryStatusStore.snapshot()?.pluggedIn
+        syncBatteryAnimation()
         callStateListener()
         syncNotificationIconAnimation()
         syncSpecialAnimation()
@@ -423,6 +425,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) return
         isPaused = false
         syncNotificationIconAnimation()
+        syncBatteryAnimation()
         syncSpecialAnimation()
         syncCallPulseAnimation()
         syncOtpPulseAnimation()
@@ -982,6 +985,12 @@ class IslandView(context: Context) : View(context) {
         // avoid scheduling a second independent frame stream here.
     }
 
+    private fun syncBatteryAnimation() {
+        val chargingActivity = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.BATTERY &&
+            BatteryVisualState.from(BatteryStatusStore.snapshot()) == BatteryVisualState.CHARGING
+        animationController.syncBattery(chargingActivity, isAttachedToWindow, isPaused)
+    }
+
     private fun syncCallPulseAnimation() {
         animationController.sync(
             callRinging = CallStateStore.state == CallStateStore.State.RINGING,
@@ -1046,7 +1055,9 @@ class IslandView(context: Context) : View(context) {
                         accentPaint.alpha = (65f + 125f * pulse).toInt().coerceIn(0, 190)
                         canvas.drawCircle(x, centerY, dp(8f + pulse * 3f), accentPaint)
                         accentPaint.alpha = previousAlpha
-                        drawVectorIndicator(canvas, R.drawable.dg_ic_bolt, x, centerY, 16f)
+                        if (!animationController.drawBattery(canvas, x, centerY, dp(18f).toInt())) {
+                            drawVectorIndicator(canvas, R.drawable.dg_ic_bolt, x, centerY, 16f)
+                        }
                     }
                     BatteryVisualState.PROTECTED -> {
                         drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)

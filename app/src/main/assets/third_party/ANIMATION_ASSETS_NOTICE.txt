@@ -1,0 +1,15 @@
+Third-party animation assets bundled for offline use.
+
+useAnimations
+- Source: https://github.com/useAnimations/react-useanimations
+- License: MIT
+- Included compositions: notification, package, mapPin, batteryCharging
+- The compositions are recolored white at runtime by Lottie.
+
+Lottie Android
+- Source: https://github.com/airbnb/lottie-android
+- Version: 6.7.1
+- License: Apache License 2.0
+- License text: lottie-ANDROID-LICENSE.txt
+
+All animation JSON files are packaged in app/src/main/res/raw. No animation assets are downloaded at runtime.

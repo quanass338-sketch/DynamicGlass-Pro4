@@ -28,6 +28,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core:1.17.0")
+    // Bundled Lottie compositions are rendered locally; no runtime network access.
+    implementation("com.airbnb.android:lottie:6.7.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

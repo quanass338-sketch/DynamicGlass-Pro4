@@ -2,16 +2,22 @@ package com.example.dynamicglass.animation
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.View
+import com.airbnb.lottie.LottieCompositionFactory
+import com.airbnb.lottie.LottieDrawable
+import com.airbnb.lottie.LottieProperty
+import com.airbnb.lottie.SimpleColorFilter
+import com.airbnb.lottie.model.KeyPath
+import com.airbnb.lottie.value.LottieValueCallback
 import com.example.dynamicglass.R
 import com.example.dynamicglass.NotificationAnimationKind
 
 /**
- * Owns packaged AnimatedVectorDrawable assets used by the capsule.
- *
- * Animation playback is gated by the host view lifecycle and current activity
- * state so detached/paused overlays do not keep drawable animators running.
+ * Owns local-only vector and Lottie motion used by the capsule.
+ * Lottie compositions are parsed from res/raw and never fetched at runtime.
+ * Playback is gated by host visibility and activity state to limit battery use.
  */
 class IslandAnimationController(
     private val appContext: Context,
@@ -27,70 +33,116 @@ class IslandAnimationController(
             ?.also { it.callback = host }
     }
 
-    private val messageMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_message_motion) }
-    private val deliveryMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_delivery_motion) }
-    private val rideMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_ride_motion) }
-    private val navigationMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_navigation_motion) }
+    private val messageMotion by lazy { loadLottie(R.raw.dg_lottie_notification) }
+    private val deliveryMotion by lazy { loadLottie(R.raw.dg_lottie_package) }
+    private val navigationMotion by lazy { loadLottie(R.raw.dg_lottie_map_pin) }
+    private val batteryMotion by lazy {
+        loadLottie(R.raw.dg_lottie_battery_charging)?.apply {
+            repeatCount = LottieDrawable.INFINITE
+        }
+    }
+
+    private val rideMotion: AnimatedVectorDrawable? by lazy { loadVector(R.drawable.dg_avd_ride_motion) }
     private var activeNotificationKind: NotificationAnimationKind? = null
 
-    private fun load(resourceId: Int): AnimatedVectorDrawable? =
+    private fun loadVector(resourceId: Int): AnimatedVectorDrawable? =
         (appContext.getDrawable(resourceId) as? AnimatedVectorDrawable)?.also { it.callback = host }
 
+    private fun loadLottie(resourceId: Int): LottieDrawable? {
+        val composition = LottieCompositionFactory.fromRawResSync(appContext, resourceId).value ?: return null
+        return LottieDrawable().apply {
+            setComposition(composition)
+            repeatCount = 0
+            addValueCallback(
+                KeyPath("**"),
+                LottieProperty.COLOR_FILTER,
+                LottieValueCallback(SimpleColorFilter(Color.WHITE))
+            )
+            callback = host
+        }
+    }
+
     fun sync(callRinging: Boolean, otpActive: Boolean, attached: Boolean, paused: Boolean) {
-        syncDrawable(callPulse, callRinging && attached && !paused)
-        syncDrawable(otpPulse, otpActive && attached && !paused)
+        syncVector(callPulse, callRinging && attached && !paused)
+        syncVector(otpPulse, otpActive && attached && !paused)
+    }
+
+    fun syncBattery(charging: Boolean, attached: Boolean, paused: Boolean) {
+        val shouldRun = charging && attached && !paused
+        val drawable = batteryMotion ?: return
+        if (shouldRun) {
+            if (!drawable.isAnimating) drawable.playAnimation()
+        } else if (drawable.isAnimating) {
+            drawable.cancelAnimation()
+        }
     }
 
     fun syncNotification(kind: NotificationAnimationKind, active: Boolean, attached: Boolean, paused: Boolean) {
-        val desiredKind = kind.takeIf { active && attached && !paused && it != NotificationAnimationKind.GENERIC }
-        // Do not restart a completed one-shot animation on every notification update.
+        val desiredKind = kind.takeIf {
+            active && attached && !paused && it != NotificationAnimationKind.GENERIC
+        }
         if (desiredKind == activeNotificationKind) return
         stopNotificationMotions()
         activeNotificationKind = desiredKind
         when (desiredKind) {
-            NotificationAnimationKind.MESSAGE -> messageMotion?.start()
-            NotificationAnimationKind.DELIVERY -> deliveryMotion?.start()
+            NotificationAnimationKind.MESSAGE -> messageMotion?.playAnimation()
+            NotificationAnimationKind.DELIVERY -> deliveryMotion?.playAnimation()
             NotificationAnimationKind.RIDE -> rideMotion?.start()
-            NotificationAnimationKind.NAVIGATION -> navigationMotion?.start()
+            NotificationAnimationKind.NAVIGATION -> navigationMotion?.playAnimation()
             else -> Unit
         }
     }
 
     private fun stopNotificationMotions() {
-        messageMotion?.stop()
-        deliveryMotion?.stop()
+        messageMotion?.cancelAnimation()
+        deliveryMotion?.cancelAnimation()
         rideMotion?.stop()
-        navigationMotion?.stop()
+        navigationMotion?.cancelAnimation()
         activeNotificationKind = null
     }
 
-    fun drawNotification(canvas: Canvas, kind: NotificationAnimationKind, centerX: Float, centerY: Float, size: Int): Boolean {
-        val drawable = when (kind) {
+    fun drawNotification(
+        canvas: Canvas,
+        kind: NotificationAnimationKind,
+        centerX: Float,
+        centerY: Float,
+        size: Int
+    ): Boolean {
+        val lottie = when (kind) {
             NotificationAnimationKind.MESSAGE -> messageMotion
             NotificationAnimationKind.DELIVERY -> deliveryMotion
-            NotificationAnimationKind.RIDE -> rideMotion
             NotificationAnimationKind.NAVIGATION -> navigationMotion
-            NotificationAnimationKind.GENERIC -> null
+            else -> null
         }
-        return draw(drawable, canvas, centerX, centerY, size)
+        if (lottie?.isAnimating == true) {
+            drawLottie(lottie, canvas, centerX, centerY, size)
+            return true
+        }
+        val vector = if (kind == NotificationAnimationKind.RIDE) rideMotion else null
+        return drawVector(vector, canvas, centerX, centerY, size)
+    }
+
+    fun drawBattery(canvas: Canvas, centerX: Float, centerY: Float, size: Int): Boolean {
+        val drawable = batteryMotion ?: return false
+        if (!drawable.isAnimating) return false
+        drawLottie(drawable, canvas, centerX, centerY, size)
+        return true
     }
 
     fun drawCall(canvas: Canvas, centerX: Float, centerY: Float, size: Int): Boolean =
-        draw(callPulse, canvas, centerX, centerY, size)
+        drawVector(callPulse, canvas, centerX, centerY, size)
 
     fun drawOtp(canvas: Canvas, centerX: Float, centerY: Float, size: Int): Boolean =
-        draw(otpPulse, canvas, centerX, centerY, size)
+        drawVector(otpPulse, canvas, centerX, centerY, size)
 
     fun stopAll() {
         callPulse?.stop()
         otpPulse?.stop()
-        messageMotion?.stop()
-        deliveryMotion?.stop()
-        rideMotion?.stop()
-        navigationMotion?.stop()
+        stopNotificationMotions()
+        batteryMotion?.cancelAnimation()
     }
 
-    private fun syncDrawable(drawable: AnimatedVectorDrawable?, shouldRun: Boolean) {
+    private fun syncVector(drawable: AnimatedVectorDrawable?, shouldRun: Boolean) {
         drawable ?: return
         if (shouldRun) {
             if (!drawable.isRunning) drawable.start()
@@ -99,7 +151,7 @@ class IslandAnimationController(
         }
     }
 
-    private fun draw(
+    private fun drawVector(
         drawable: AnimatedVectorDrawable?,
         canvas: Canvas,
         centerX: Float,
@@ -116,5 +168,20 @@ class IslandAnimationController(
         )
         drawable.draw(canvas)
         return true
+    }
+
+    private fun drawLottie(
+        drawable: LottieDrawable,
+        canvas: Canvas,
+        centerX: Float,
+        centerY: Float,
+        size: Int
+    ) {
+        val save = canvas.save()
+        val half = size / 2f
+        canvas.translate(centerX - half, centerY - half)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }
