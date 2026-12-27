@@ -215,7 +215,24 @@ object LiveActivityStore {
         val now = System.currentTimeMillis()
         val content = LiveActivityParser.parse(category, normalized)
         val isTerminal = LiveActivityParser.isTerminal(category, normalized)
-        val previous = current
+        var previous = current
+
+        // Discard an expired slot before comparing priorities. Otherwise a stale
+        // navigation snapshot could block a new delivery or music activity.
+        val previousExpiry = previous?.let {
+            terminalExpiresAt ?: (it.updatedAt + MAX_AGE_MS)
+        }
+        if (previous != null && previousExpiry != null && now >= previousExpiry) {
+            current = null
+            terminalExpiresAt = null
+            mainHandler.removeCallbacks(expiryRunnable)
+            previous = null
+        }
+
+        // A lower-priority background event must not replace an active journey.
+        // Equal-priority events may update the slot; higher-priority events preempt it.
+        if (previous != null && previous.packageName != packageName &&
+            activityPriority(category) < activityPriority(previous.category)) return
 
         // Once completion is detected, ignore stale in-progress labels from the
         // same app during the short terminal display window.
@@ -249,6 +266,14 @@ object LiveActivityStore {
         val expiresAt = terminalExpiresAt ?: (now + MAX_AGE_MS)
         mainHandler.postDelayed(expiryRunnable, (expiresAt - now) + 25L)
         if (!samePresentation) notifyListeners()
+    }
+
+    private fun activityPriority(category: String): Int = when {
+        category.contains("导航") -> 4
+        category.contains("打车") -> 3
+        category.contains("外卖") -> 2
+        category.contains("音乐") -> 1
+        else -> 0
     }
 
     fun clear() {
