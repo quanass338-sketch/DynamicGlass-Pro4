@@ -231,6 +231,12 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun hasAnimatedLiveActivity(): Boolean {
+        // Only animate the activity currently rendered as the primary island.
+        // A delivery notification must not keep redrawing behind a media panel
+        // or an active call.
+        if (IslandActivityScheduler.primaryActivity() != IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+            return false
+        }
         val category = LiveActivityStore.snapshot()?.category.orEmpty()
         return category.contains("导航") || category.contains("外卖") || category.contains("打车")
     }
