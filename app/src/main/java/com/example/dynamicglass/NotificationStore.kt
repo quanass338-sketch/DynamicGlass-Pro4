@@ -28,6 +28,7 @@ data class NoticeItem(
     val actions: List<NoticeAction> = emptyList(),
     val appIcon: Bitmap? = null,
     val packageName: String = "",
+    val notificationCategory: String? = null,
     val contentIntent: PendingIntent? = null
 ) {
     fun formattedTime(): String {
