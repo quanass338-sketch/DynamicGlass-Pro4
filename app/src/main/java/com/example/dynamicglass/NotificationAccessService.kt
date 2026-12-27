@@ -76,12 +76,19 @@ class NotificationAccessService : NotificationListenerService() {
             // auto-expand. Progress/text updates to an existing key must not
             // repeatedly reopen a popup the user has already collapsed.
             if (acceptedAsNew) {
-                val autoExpandPackages = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+                val autoExpandPrefs = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+                val autoExpandPackages = autoExpandPrefs
                     .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
-                if (item.packageName in autoExpandPackages) {
+                if (autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true) &&
+                    item.packageName in autoExpandPackages) {
                     mainHandler.post {
+                        // Recheck preferences at dispatch time so disabling auto-expand
+                        // takes effect immediately, even for a callback already queued.
+                        val stillEnabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
+                        val stillSelected = item.packageName in autoExpandPrefs
+                            .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
                         val current = NotificationStore.getCurrent()
-                        if (current?.key == item.key &&
+                        if (stillEnabled && stillSelected && current?.key == item.key &&
                             IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION) {
                             AccessibilityIslandWindow.view?.expandForSelectedNotification()
                         }

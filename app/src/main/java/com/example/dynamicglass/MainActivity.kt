@@ -181,6 +181,21 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        addFull(label("通知自动展开", 17f))
+        addFull(CheckBox(this).apply {
+            text = "启用白名单通知自动展开"
+            setTextColor(0xFFEAF3FF.toInt())
+            isChecked = prefs.getBoolean("auto_expand_notifications_enabled", true)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("auto_expand_notifications_enabled", enabled).apply()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (enabled) "已启用通知自动展开" else "已暂停通知自动展开；仍可手动展开胶囊",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+        addFull(label("关闭此开关只暂停自动展开，不影响通知接收、通知队列或手动点击胶囊。", 12f, 0xFF8A9AB0.toInt()))
         addFull(button("设置通知自动展开的应用") { showAutoExpandDialog() })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
