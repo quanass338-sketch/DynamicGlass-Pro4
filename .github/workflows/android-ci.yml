@@ -22,6 +22,9 @@ jobs:
           git fetch --depth=1 origin "${GITHUB_REF}"
           git checkout --detach FETCH_HEAD
 
+      - name: Validate Termux build helper syntax
+        run: bash -n scripts/termux-build.sh
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
