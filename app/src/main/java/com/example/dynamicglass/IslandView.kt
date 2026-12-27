@@ -116,6 +116,7 @@ class IslandView(context: Context) : View(context) {
     private val otpRect = RectF()
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
+    private val nextNoticeCardRect = RectF()
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
     private val undoRect = RectF()
@@ -148,7 +149,7 @@ class IslandView(context: Context) : View(context) {
     private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
-        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -512,6 +513,7 @@ class IslandView(context: Context) : View(context) {
                 secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
         }
         undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
+        nextNoticeCardRect.set(w / 2f + dp(4f), dp(80f), w - dp(12f), dp(124f))
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
         // Keep the app identity row aligned with its icon in both compact and
@@ -1262,35 +1264,17 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
             canvas.restoreToCount(compactSave)
 
-            // Show a second notification as its own compact card instead of
-            // hiding every queued item behind a single preview row.
+            // Render two peer notification cards. The active item is on the left;
+            // the next queued item is on the right. Horizontal swipes page through
+            // the queue, while tapping the right card advances to that item.
             val secondNotice = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) {
                 NotificationStore.getAll().firstOrNull { it.key != notice?.key }
             } else null
-            if (secondNotice != null && height >= dp(112f)) {
-                val card = RectF(dp(12f), dp(82f), width - dp(12f), dp(122f))
-                controlPaint.alpha = 54
-                canvas.drawRoundRect(card, dp(10f), dp(10f), controlPaint)
-                controlPaint.alpha = 255
-                val secondIcon = secondNotice.appIcon
-                val iconRect = RectF(dp(19f), dp(94f), dp(35f), dp(110f))
-                if (secondIcon != null && !secondIcon.isRecycled) {
-                    canvas.drawBitmap(secondIcon, null, iconRect, albumArtPaint)
-                } else {
-                    controlPaint.alpha = 88
-                    canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
-                    controlPaint.alpha = 255
-                    textPaint.textSize = dp(8f)
-                    val initial = secondNotice.appName.take(1).ifBlank { "·" }
-                    canvas.drawText(initial,
-                        iconRect.centerX() - textPaint.measureText(initial) / 2f,
-                        iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f,
-                        textPaint)
-                }
-                secondaryPaint.textSize = dp(9f)
-                val secondLabel = "${truncate(secondNotice.appName, 8)} · ${truncate(secondNotice.title.ifBlank { secondNotice.text }, 28)}"
-                canvas.drawText(fitText(secondLabel, width - dp(64f), secondaryPaint),
-                    dp(43f), dp(106f), secondaryPaint)
+            if (notice != null && secondNotice != null && height >= dp(112f)) {
+                val leftCard = RectF(dp(12f), dp(82f), width / 2f - dp(4f), dp(122f))
+                val rightCard = RectF(dp( width / density / 2f + 4f), dp(82f), width - dp(12f), dp(122f))
+                drawNotificationMiniCard(canvas, leftCard, notice, true)
+                drawNotificationMiniCard(canvas, rightCard, secondNotice, false)
             }
 
             if (notice != null && detailProgress > 0f && notice.key == noticeDetailKey) {
@@ -1353,6 +1337,33 @@ class IslandView(context: Context) : View(context) {
             textPaint.color = Color.WHITE
         }
         canvas.restoreToCount(noticeCanvasSave)
+    }
+
+    private fun drawNotificationMiniCard(canvas: Canvas, rect: RectF, item: NoticeItem, selected: Boolean) {
+        controlPaint.alpha = if (selected) 88 else 48
+        canvas.drawRoundRect(rect, dp(10f), dp(10f), controlPaint)
+        controlPaint.alpha = 255
+        val iconRect = RectF(rect.left + dp(7f), rect.centerY() - dp(8f),
+            rect.left + dp(23f), rect.centerY() + dp(8f))
+        val icon = item.appIcon
+        if (icon != null && !icon.isRecycled) {
+            canvas.drawBitmap(icon, null, iconRect, albumArtPaint)
+        } else {
+            controlPaint.alpha = 88
+            canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
+            controlPaint.alpha = 255
+            textPaint.textSize = dp(8f)
+            val initial = item.appName.take(1).ifBlank { "·" }
+            canvas.drawText(initial, iconRect.centerX() - textPaint.measureText(initial) / 2f,
+                iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+        }
+        secondaryPaint.textSize = dp(8f)
+        textPaint.textSize = dp(8.5f)
+        val textLeft = rect.left + dp(28f)
+        val textWidth = (rect.right - textLeft - dp(5f)).coerceAtLeast(dp(20f))
+        canvas.drawText(fitText(item.appName, textWidth, secondaryPaint), textLeft, rect.top + dp(15f), secondaryPaint)
+        val title = item.title.ifBlank { item.text }
+        canvas.drawText(fitText(title, textWidth, textPaint), textLeft, rect.top + dp(30f), textPaint)
     }
 
     /** Subtle physical press feedback without changing the capsule's matte-black finish. */
@@ -1662,6 +1673,8 @@ class IslandView(context: Context) : View(context) {
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
                 NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
+            nextNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 1 &&
+                !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.NEXT_NOTICE_CARD
             firstActionRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
             secondActionRect.contains(x, y) && !NotificationStore.hasUndo() && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
@@ -1875,6 +1888,7 @@ class IslandView(context: Context) : View(context) {
                     }
                     TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
                     TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
+                    TouchTarget.NEXT_NOTICE_CARD -> animateNoticeChange(true)
                     TouchTarget.ACTION_ONE -> executeNoticeAction(0)
                     TouchTarget.ACTION_TWO -> executeNoticeAction(1)
                     TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()
