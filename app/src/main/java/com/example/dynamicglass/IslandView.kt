@@ -241,7 +241,9 @@ class IslandView(context: Context) : View(context) {
                 expanded && MediaBridge.isPlaying -> 120L
                 MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 500L
                 theme.isAnimated -> 120L
-                BatteryStatusStore.snapshot()?.charging == true -> 160L
+                // Charging pulse is decorative; keep it visibly animated without
+                // forcing frequent redraws while the island is otherwise idle.
+                BatteryStatusStore.snapshot()?.charging == true -> 220L
                 else -> return
             }
             if (theme.isAnimated || BatteryStatusStore.snapshot()?.charging == true) {
