@@ -1388,9 +1388,8 @@ class IslandView(context: Context) : View(context) {
                 controlPaint.alpha = 255
                 secondaryPaint.textSize = dp(10f)
                 secondaryPaint.color = if (selected) Color.WHITE else Color.LTGRAY
-                val suffix = if (index == 0) "" else ""
                 canvas.drawText(
-                    fitText(labels[index] + suffix, rect.width() - dp(18f), secondaryPaint),
+                    fitText(labels[index], rect.width() - dp(18f), secondaryPaint),
                     rect.left + dp(9f),
                     rect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f,
                     secondaryPaint
@@ -1863,7 +1862,9 @@ class IslandView(context: Context) : View(context) {
                 val dx = event.x - downX
                 val dy = event.y - downY
 
-                if (expanded && groupPickerOpen && abs(dy) > dp(18f) && abs(dy) > abs(dx)) {
+                if (expanded && groupPickerOpen &&
+                    downY in dp(76f)..dp(204f) &&
+                    abs(dy) > dp(18f) && abs(dy) > abs(dx)) {
                     val pageCount = (NotificationStore.appGroups().size + 3) / 4
                     val nextPage = (groupPickerPage + if (dy < 0f) 1 else -1).coerceIn(0, pageCount.coerceAtLeast(1) - 1)
                     if (nextPage != groupPickerPage) {
@@ -1931,7 +1932,22 @@ class IslandView(context: Context) : View(context) {
                 when (target) {
                     TouchTarget.CAPSULE -> performClick()
                     TouchTarget.GROUP_FILTER -> {
-                        groupPickerOpen = !groupPickerOpen
+                        val openingPicker = !groupPickerOpen
+                        if (openingPicker) {
+                            // The picker occupies the notification-card area.
+                            // Close detail mode immediately so its text and hit
+                            // targets cannot overlap the app-group rows.
+                            noticeDetailAnimator?.cancel()
+                            noticeDetailAnimator = null
+                            noticePageAnimator?.cancel()
+                            noticePageAnimator = null
+                            noticeDetailExpanded = false
+                            noticeDetailProgress = 0f
+                            noticeDetailOffset = 0
+                            noticeDetailKey = null
+                            noticePageProgress = 1f
+                        }
+                        groupPickerOpen = openingPicker
                         groupPickerPage = 0
                         requestLayout()
                         invalidate()
