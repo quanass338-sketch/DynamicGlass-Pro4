@@ -97,10 +97,12 @@ class IslandService : Service() {
                 Intent.ACTION_SCREEN_ON -> if (!km.isKeyguardLocked) {
                     islandView?.visibility = View.VISIBLE
                     islandView?.resumeAnimation()
+                    refreshCutoutAlignment()
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     islandView?.visibility = View.VISIBLE
                     islandView?.resumeAnimation()
+                    refreshCutoutAlignment()
                 }
             }
         }
@@ -176,9 +178,18 @@ class IslandService : Service() {
         super.onConfigurationChanged(newConfig)
         islandView?.refreshConfig()
         // Fold/unfold and display-mode changes can replace the cutout geometry.
-        // Ask the attached overlay for fresh insets before applying its new anchor.
-        islandView?.post {
-            islandView?.requestApplyInsets()
+        refreshCutoutAlignment()
+    }
+
+    /**
+     * Re-query window insets after display configuration or keyguard transitions.
+     * The insets listener applies the latest cutout bounds when dispatch completes.
+     */
+    private fun refreshCutoutAlignment() {
+        val view = islandView ?: return
+        view.post {
+            if (islandView !== view || view.windowToken == null) return@post
+            view.requestApplyInsets()
             updatePositionIfNeeded()
         }
     }
