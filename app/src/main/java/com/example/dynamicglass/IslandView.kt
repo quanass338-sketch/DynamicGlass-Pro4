@@ -775,10 +775,10 @@ class IslandView(context: Context) : View(context) {
         notificationIconProgress = 0f
         notificationIconAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = when (kind) {
-                NotificationAnimationKind.MESSAGE -> 460L
-                NotificationAnimationKind.DELIVERY -> 520L
-                NotificationAnimationKind.RIDE -> 360L
-                NotificationAnimationKind.NAVIGATION -> 400L
+                NotificationAnimationKind.MESSAGE -> 520L
+                NotificationAnimationKind.DELIVERY -> 420L
+                NotificationAnimationKind.RIDE -> 380L
+                NotificationAnimationKind.NAVIGATION -> 900L
                 NotificationAnimationKind.GENERIC -> 420L
             }
             interpolator = when (kind) {
