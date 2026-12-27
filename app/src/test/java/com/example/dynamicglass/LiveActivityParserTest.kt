@@ -95,4 +95,23 @@ class LiveActivityParserTest {
     @Test fun rejectsUnknownActivityCategories() {
         assertFalse(LiveActivityParser.isActionable("普通应用", "正在进行中 · 查看详情"))
     }
+    @Test fun recognizesTerminalDeliveryStates() {
+        assertTrue(LiveActivityParser.isActionable("外卖", "订单已完成"))
+        assertTrue(LiveActivityParser.isTerminal("外卖", "订单已完成 · 茶颜悦色"))
+        assertTrue(LiveActivityParser.isTerminal("外卖", "骑手已送达"))
+    }
+
+    @Test fun recognizesTerminalRideAndNavigationStates() {
+        assertTrue(LiveActivityParser.isActionable("打车", "行程结束"))
+        assertTrue(LiveActivityParser.isTerminal("打车", "行程结束 · 已支付"))
+        assertTrue(LiveActivityParser.isActionable("导航", "到达目的地"))
+        assertTrue(LiveActivityParser.isTerminal("导航", "到达目的地"))
+    }
+
+    @Test fun activeProgressIsNotTerminal() {
+        assertFalse(LiveActivityParser.isTerminal("外卖", "骑手正在配送"))
+        assertFalse(LiveActivityParser.isTerminal("打车", "司机正在赶来"))
+        assertFalse(LiveActivityParser.isTerminal("导航", "前方 300 米左转"))
+    }
+
 }
