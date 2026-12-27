@@ -283,7 +283,7 @@ class IslandService : Service() {
     private fun resolveTopCutoutOffset(view: View): Int? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         val wm = windowManager ?: return null
-        val cutout = if (hasReceivedWindowInsets) {
+        val cutout = (if (hasReceivedWindowInsets) {
             latestDisplayCutout
         } else try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -294,7 +294,7 @@ class IslandService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Could not read display cutout bounds", e)
             null
-        } ?: return null
+        }) ?: return null
         val screenCenterX = resources.displayMetrics.widthPixels / 2
         val cameraBounds = cutout.boundingRects
             .filter { !it.isEmpty }
