@@ -23,7 +23,7 @@ class NotificationStoreTest {
 
     @Before
     fun setUp() {
-        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("dynamic_glass_notification_state", Context.MODE_PRIVATE)
             .edit().clear().commit()
         NotificationStore.initialize(context)
