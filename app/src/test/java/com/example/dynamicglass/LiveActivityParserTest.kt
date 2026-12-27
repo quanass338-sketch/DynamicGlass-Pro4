@@ -1,6 +1,7 @@
 package com.example.dynamicglass
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,10 +25,7 @@ class LiveActivityParserTest {
     }
 
     @Test fun parsesRideStatusDriverAndPlate() {
-        val result = LiveActivityParser.parse(
-            "打车",
-            "司机正在赶来 · 司机：张师傅 · 湘A12345"
-        )
+        val result = LiveActivityParser.parse("打车", "司机正在赶来 · 司机：张师傅 · 湘A12345")
         assertTrue(result.headline.contains("司机正在赶来"))
         assertTrue(result.detail.contains("张师傅"))
         assertTrue(result.detail.contains("湘A12345"))
@@ -38,11 +36,9 @@ class LiveActivityParserTest {
         assertEquals("订单已完成", result.headline)
         assertEquals("茶颜悦色", result.detail)
     }
+
     @Test fun rideDriverDetailOmitsFieldLabelAndKeepsEta() {
-        val result = LiveActivityParser.parse(
-            "打车",
-            "预计 5 分钟到达 · 司机:李师傅 · 粤B12345"
-        )
+        val result = LiveActivityParser.parse("打车", "预计 5 分钟到达 · 司机:李师傅 · 粤B12345")
         assertTrue(result.headline.contains("预计 5 分钟到达"))
         assertEquals("李师傅 · 粤B12345", result.detail)
     }
@@ -54,10 +50,7 @@ class LiveActivityParserTest {
     }
 
     @Test fun rideDriverAndPlateAreSeparatedWhenTheyShareOneToken() {
-        val result = LiveActivityParser.parse(
-            "打车",
-            "司机：李师傅（粤B12345） · 预计 5 分钟到达"
-        )
+        val result = LiveActivityParser.parse("打车", "司机：李师傅（粤B12345） · 预计 5 分钟到达")
         assertEquals("李师傅 · 粤B12345", result.detail)
         assertTrue(result.headline.contains("预计 5 分钟到达"))
     }
@@ -68,10 +61,38 @@ class LiveActivityParserTest {
         assertTrue(result.headline.contains("预计 5 分钟到达"))
     }
 
-
     @Test fun musicFallbackIsStableForSparseLabels() {
         val result = LiveActivityParser.parse("音乐", "播放 · 暂停")
         assertEquals("正在播放", result.headline)
         assertEquals("音乐播放中", result.detail)
+    }
+
+    @Test fun rejectsOrdinaryDeliveryPageText() {
+        assertFalse(LiveActivityParser.isActionable("外卖", "美团优选 · 我的订单 · 优惠券 · 地址管理"))
+        assertFalse(LiveActivityParser.isActionable("外卖", "蜜雪冰城 · 杨枝甘露 · 立即下单"))
+    }
+
+    @Test fun acceptsDeliveryStatusSignals() {
+        assertTrue(LiveActivityParser.isActionable("外卖", "骑手正在配送 · 蜜雪冰城"))
+        assertTrue(LiveActivityParser.isActionable("外卖", "预计 20 分钟送达"))
+    }
+
+    @Test fun rejectsOrdinaryRideAndNavigationPages() {
+        assertFalse(LiveActivityParser.isActionable("打车", "滴滴出行 · 个人中心 · 优惠活动"))
+        assertFalse(LiveActivityParser.isActionable("导航", "地图 · 图层 · 搜索地点"))
+    }
+
+    @Test fun acceptsRideAndNavigationSignals() {
+        assertTrue(LiveActivityParser.isActionable("打车", "司机正在赶来 · 湘A12345"))
+        assertTrue(LiveActivityParser.isActionable("导航", "前方 300 米左转"))
+    }
+
+    @Test fun musicAccessibilityRequiresExplicitPlaybackState() {
+        assertFalse(LiveActivityParser.isActionable("音乐", "推荐 · 排行榜 · 我的歌单"))
+        assertTrue(LiveActivityParser.isActionable("音乐", "正在播放 · 晴天"))
+    }
+
+    @Test fun rejectsUnknownActivityCategories() {
+        assertFalse(LiveActivityParser.isActionable("普通应用", "正在进行中 · 查看详情"))
     }
 }
