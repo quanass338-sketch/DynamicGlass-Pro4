@@ -26,8 +26,9 @@ class NotificationAccessService : NotificationListenerService() {
     private val notificationSnapshotGate = NotificationSnapshotGate()
     private val mediaRefreshGate = MediaRefreshGate()
     private val mediaSessionHandler = Handler(Looper.getMainLooper())
+    private val mediaSessionRefreshRunnable = Runnable { refreshMediaController() }
     private val activeSessionsListener =
-        MediaSessionManager.OnActiveSessionsChangedListener { refreshMediaController() }
+        MediaSessionManager.OnActiveSessionsChangedListener { scheduleMediaControllerRefresh() }
     private var registeredMediaSessionManager: MediaSessionManager? = null
     private var mediaSessionListenerRegistered = false
 
@@ -100,6 +101,22 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     /**
+     * Coalesce bursts of session-list changes. Player apps can publish several
+     * session updates during startup; one delayed refresh avoids repeated binder
+     * queries while notification callbacks still trigger immediate refreshes.
+     */
+    private fun scheduleMediaControllerRefresh() {
+        synchronized(lifecycleLock) {
+            if (!listenerConnected || !mediaSessionListenerRegistered) return
+            mediaSessionHandler.removeCallbacks(mediaSessionRefreshRunnable)
+            mediaSessionHandler.postDelayed(
+                mediaSessionRefreshRunnable,
+                MEDIA_SESSION_REFRESH_DEBOUNCE_MS
+            )
+        }
+    }
+
+    /**
      * Media sessions can become active or switch players without a new notification
      * being posted. Observe session-list changes so the island and lock-screen
      * fallback controls follow the active player immediately.
@@ -125,6 +142,7 @@ class NotificationAccessService : NotificationListenerService() {
 
     /** Must be called while holding lifecycleLock. */
     private fun unregisterMediaSessionListenerLocked() {
+        mediaSessionHandler.removeCallbacks(mediaSessionRefreshRunnable)
         val sessions = registeredMediaSessionManager
         registeredMediaSessionManager = null
         mediaSessionListenerRegistered = false
@@ -292,5 +310,8 @@ class NotificationAccessService : NotificationListenerService() {
         )
     }
 
-    companion object { private const val TAG = "DynamicGlass-Listener" }
+    companion object {
+        private const val TAG = "DynamicGlass-Listener"
+        private const val MEDIA_SESSION_REFRESH_DEBOUNCE_MS = 120L
+    }
 }
