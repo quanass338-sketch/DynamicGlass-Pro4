@@ -400,7 +400,7 @@ class IslandView(context: Context) : View(context) {
         // three media controls while still respecting the physical screen bounds.
         val mediaShowcase = MediaBridge.hasActiveSession &&
             IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
-        val expandedWidthDp = if (mediaShowcase) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val expandedWidthDp = if (mediaShowcase) (screenWidthDp - 32).coerceAtMost(320).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
         val expandedHeightDp = if (mediaShowcase) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
