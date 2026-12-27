@@ -13,6 +13,21 @@ class NotificationAnimationPolicyTest {
     }
 
     @Test
+    fun resolvesCommonMessagingAppsEvenWithoutCategoryMetadata() {
+        listOf(
+            "com.tencent.mm",
+            "com.tencent.mobileqq",
+            "com.android.mms",
+            "com.google.android.apps.messaging"
+        ).forEach { packageName ->
+            assertEquals(
+                NotificationAnimationKind.MESSAGE,
+                NotificationAnimationPolicy.resolve(packageName, null)
+            )
+        }
+    }
+
+    @Test
     fun resolvesKnownDeliveryAppsBeforeGenericCategory() {
         assertEquals(
             NotificationAnimationKind.DELIVERY,
