@@ -46,7 +46,7 @@ class IslandService : Service() {
                 Intent.ACTION_SCREEN_ON -> {
                     // Restore on the keyguard too: the island is intended to remain
                     // visible on the lock screen, not only after authentication.
-                    mainHandler.postDelayed({ restoreIslandWindow() }, SCREEN_WAKE_RESTORE_DELAY_MS)
+                    scheduleIslandRestoreRetries()
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     mainHandler.postDelayed({ restoreIslandWindow() }, USER_PRESENT_RESTORE_DELAY_MS)
@@ -122,6 +122,13 @@ class IslandService : Service() {
      * detach an accessibility window while the display is sleeping; showing a
      * stale View reference does not recreate that window.
      */
+    private fun scheduleIslandRestoreRetries() {
+        mainHandler.removeCallbacksAndMessages(null)
+        listOf(650L, 1_400L, 2_600L).forEach { delay ->
+            mainHandler.postDelayed({ restoreIslandWindow() }, delay)
+        }
+    }
+
     private fun restoreIslandWindow() {
         try {
             AccessibilityIslandWindow.ensureAttached()
