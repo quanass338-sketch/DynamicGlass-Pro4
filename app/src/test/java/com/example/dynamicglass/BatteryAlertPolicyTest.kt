@@ -47,13 +47,13 @@ class BatteryAlertPolicyTest {
     }
 
     @Test fun protectedChargingDoesNotCountAsFullyCharged() {
-        val protectedState = snapshot(80, false, 3)
+        val protectedState = snapshot(80, false, 4)
         assertEquals(false, protectedState.fullyCharged)
         assertEquals(true, protectedState.pluggedIn)
         assertEquals("充电保护 / 已暂停 · 80%", protectedState.detailLabel())
         assertEquals(
             emptyList<BatteryAlertPolicy.Alert>(),
-            BatteryAlertPolicy.evaluate(snapshot(79, false, 3), protectedState, false, true)
+            BatteryAlertPolicy.evaluate(snapshot(79, false, 4), protectedState, false, true)
         )
     }
 
