@@ -210,7 +210,12 @@ class NotificationAccessService : NotificationListenerService() {
             "appear on top",
             "appearing on top"
         )
-        return overlayIndicators.any(content::contains)
+        val doNotDisturbIndicators = listOf(
+            "勿扰模式", "请勿打扰", "免打扰模式",
+            "do not disturb", "disturb mode", "dnd is on"
+        )
+        return overlayIndicators.any(content::contains) ||
+            doNotDisturbIndicators.any(content::contains)
     }
 
     private fun processNotification(sbn: StatusBarNotification): NoticeItem? {
