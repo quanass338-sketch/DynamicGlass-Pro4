@@ -231,8 +231,12 @@ class MainActivity : Activity() {
         }
 
         addFull(label("外观与位置", 17f))
-        addFull(label("基础宽度 (dp)"))
-        addSeek(root, "width_dp", 180, 140, 260)
+        addFull(label("胶囊收起宽度 (dp)"))
+        addSeek(root, "width_dp", 132, 120, 220)
+        addFull(label("音乐展开宽度 (dp) · 默认 248，建议 230–260"))
+        addSeek(root, "media_expanded_width_dp", 248, 220, 290)
+        addFull(label("展开/收起动画速度 (%) · 数值越大越快"))
+        addSeek(root, "animation_speed_percent", 100, 60, 160)
         positionButton = button("") {
             prefs.edit().putBoolean("bottom_position", !prefs.getBoolean("bottom_position", false)).apply()
             notifyServiceRefresh()
