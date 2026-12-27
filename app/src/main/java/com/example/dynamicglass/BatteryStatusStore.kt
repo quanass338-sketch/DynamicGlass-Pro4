@@ -18,10 +18,19 @@ data class BatterySnapshot(
     val voltageV: Float?,
     val powerW: Float?,
     val chargeTimeRemainingMs: Long?,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val status: Int = BatteryManager.BATTERY_STATUS_UNKNOWN
 ) {
+    val pluggedIn: Boolean get() = plugged != 0
+    val fullyCharged: Boolean get() = status == BatteryManager.BATTERY_STATUS_FULL
+
     fun detailLabel(): String {
-        val state = if (charging) "充电中" else "未充电"
+        val state = when {
+            fullyCharged -> "已充满"
+            charging -> "充电中"
+            pluggedIn -> "充电保护 / 已暂停"
+            else -> "未充电"
+        }
         val temperature = temperatureC?.let { " · ${"%.1f".format(it)}℃" }.orEmpty()
         val power = powerW?.let { " · ${"%.1f".format(it)}W" }.orEmpty()
         return "$state · $levelPercent%$power$temperature"
@@ -85,7 +94,8 @@ object BatteryStatusStore {
             voltageV = voltage,
             powerW = power,
             chargeTimeRemainingMs = remaining,
-            updatedAtMs = System.currentTimeMillis()
+            updatedAtMs = System.currentTimeMillis(),
+            status = status
         )
         val previous = current
         // Keep the freshest snapshot for settings/details, but avoid waking every
