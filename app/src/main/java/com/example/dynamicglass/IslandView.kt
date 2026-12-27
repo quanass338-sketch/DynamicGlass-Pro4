@@ -173,8 +173,18 @@ class IslandView(context: Context) : View(context) {
     private var activityTransitionProgress = 1f
     private var activityTransitionAnimator: ValueAnimator? = null
 
+    private fun closeGroupPickerWhenNotificationIsNotPrimary() {
+        if (groupPickerOpen &&
+            IslandActivityScheduler.primaryActivity() != IslandActivityScheduler.Activity.NOTIFICATION) {
+            groupPickerOpen = false
+            groupPickerPage = 0
+            requestLayout()
+        }
+    }
+
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            closeGroupPickerWhenNotificationIsNotPrimary()
             syncAlbumArtTransition()
             syncPlaybackStateTransition()
             syncPrimaryActivityTransition()
@@ -219,6 +229,7 @@ class IslandView(context: Context) : View(context) {
     }
     private val callStateListener: () -> Unit = {
         if (!isPaused) {
+            closeGroupPickerWhenNotificationIsNotPrimary()
             when (CallStateStore.state) {
                 CallStateStore.State.RINGING, CallStateStore.State.OFFHOOK -> {
                     if (!expanded) {
@@ -1874,6 +1885,11 @@ class IslandView(context: Context) : View(context) {
                     }
                     return true
                 }
+
+                // While the picker is visible, horizontal/vertical drags must
+                // not fall through to notification paging, dismissal or undo.
+                if (expanded && groupPickerOpen &&
+                    (abs(dx) > dp(18f) || abs(dy) > dp(18f))) return true
 
                 // In detail mode, vertical gestures page through long notification bodies
                 // instead of triggering the island's hide-preview gesture.
