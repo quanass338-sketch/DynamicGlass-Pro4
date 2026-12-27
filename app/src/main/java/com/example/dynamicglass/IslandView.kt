@@ -1399,11 +1399,28 @@ class IslandView(context: Context) : View(context) {
         handler.post(expansionSpringRunnable)
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        if (CallStateStore.state == CallStateStore.State.RINGING ||
+            CallStateStore.state == CallStateStore.State.OFFHOOK) {
+            // A manual choice during a call must not be overridden by the next
+            // telephony callback or by the call-end transition.
+            callExpansionUserOverride = true
+            autoExpandedForCall = false
+        }
+        setExpandedState(!expanded)
+        return true
+    }
+
     private fun setExpandedState(targetExpanded: Boolean) {
         val target = if (targetExpanded) 1f else 0f
         if (expanded == targetExpanded && expansionSpring.target == target &&
             expansionSpring.isAtRest) return
         expanded = targetExpanded
+        // Request the new WRAP_CONTENT window bounds immediately; the spring
+        // then animates the measured capsule from its current progress.
+        requestLayout()
+        invalidate()
         scheduleAnimationLoop()
         expansionSpring.animateTo(target)
         startExpansionSpringIfNeeded()
@@ -1716,14 +1733,7 @@ class IslandView(context: Context) : View(context) {
                 when (target) {
                     TouchTarget.CAPSULE -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        if (CallStateStore.state == CallStateStore.State.RINGING ||
-                            CallStateStore.state == CallStateStore.State.OFFHOOK) {
-                            // A manual choice during a call must not be overridden by
-                            // the next telephony callback or by the call-end transition.
-                            callExpansionUserOverride = true
-                            autoExpandedForCall = false
-                        }
-                        setExpandedState(!expanded)
+                        performClick()
                     }
                     TouchTarget.MEDIA_PREV -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
