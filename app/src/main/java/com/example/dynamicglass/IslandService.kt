@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -27,6 +28,8 @@ class IslandService : Service() {
     private var keyguardManager: KeyguardManager? = null
     private var islandView: IslandView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var latestDisplayCutout: DisplayCutout? = null
+    private var hasReceivedWindowInsets = false
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
     private var isPresentationListenersRegistered = false
@@ -171,8 +174,13 @@ class IslandService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updatePositionIfNeeded()
         islandView?.refreshConfig()
+        // Fold/unfold and display-mode changes can replace the cutout geometry.
+        // Ask the attached overlay for fresh insets before applying its new anchor.
+        islandView?.post {
+            islandView?.requestApplyInsets()
+            updatePositionIfNeeded()
+        }
     }
 
     private fun updatePositionIfNeeded() {
@@ -196,14 +204,15 @@ class IslandService : Service() {
 
     /**
      * Align the compact capsule's vertical center with the physical camera cutout.
-     * The expanded surface then grows downward from this stable top anchor.
-     * If the OEM does not expose cutout bounds to overlay windows, retain the
-     * previous top-edge position rather than guessing from status-bar dimensions.
+     * Prefer the latest insets delivered to this overlay; those are refreshed when
+     * the foldable changes display mode. Use WindowMetrics only before first insets.
      */
     private fun resolveTopCutoutOffset(view: View): Int {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0
         val wm = windowManager ?: return 0
-        val cutout = try {
+        val cutout = if (hasReceivedWindowInsets) {
+            latestDisplayCutout
+        } else try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 wm.currentWindowMetrics.windowInsets.displayCutout
             } else {
@@ -213,6 +222,7 @@ class IslandService : Service() {
             Log.w(TAG, "Could not read display cutout bounds", e)
             null
         } ?: return 0
+        if (cutout == null) return 0
         val screenCenterX = resources.displayMetrics.widthPixels / 2
         val cameraBounds = cutout.boundingRects
             .filter { !it.isEmpty }
@@ -231,6 +241,8 @@ class IslandService : Service() {
         }
         islandView = null
         layoutParams = null
+        latestDisplayCutout = null
+        hasReceivedWindowInsets = false
         isOverlayActive = false
         isRunning = true
         refreshForegroundPresentation()
@@ -422,6 +434,15 @@ class IslandService : Service() {
         val wm = windowManager ?: return false
         if (!Settings.canDrawOverlays(this)) return false
         val view = IslandView(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            view.setOnApplyWindowInsetsListener { target, insets ->
+                latestDisplayCutout = insets.displayCutout
+                hasReceivedWindowInsets = true
+                // Apply the new geometry after inset dispatch completes.
+                target.post { updatePositionIfNeeded() }
+                insets
+            }
+        }
         @Suppress("DEPRECATION")
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -450,7 +471,10 @@ class IslandService : Service() {
             layoutParams = params
             // Overlay insets are available only after attachment on some OEM builds.
             // Re-evaluate once the view has received its initial window insets.
-            view.post { updatePositionIfNeeded() }
+            view.post {
+                view.requestApplyInsets()
+                updatePositionIfNeeded()
+            }
             if (keyguardManager?.isKeyguardLocked == true) {
                 view.visibility = View.GONE
                 view.pauseAnimation()
@@ -489,6 +513,8 @@ class IslandService : Service() {
         }
         islandView = null
         layoutParams = null
+        latestDisplayCutout = null
+        hasReceivedWindowInsets = false
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
             else {
