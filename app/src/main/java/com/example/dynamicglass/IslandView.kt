@@ -129,6 +129,9 @@ class IslandView(context: Context) : View(context) {
     private val noticeDetailRect = RectF()
     private val albumArtClip = Path()
     private val albumArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val navigationActivityGlyph by lazy { context.getDrawable(R.drawable.ic_activity_navigation) }
+    private val deliveryActivityGlyph by lazy { context.getDrawable(R.drawable.ic_activity_delivery) }
+    private val rideActivityGlyph by lazy { context.getDrawable(R.drawable.ic_activity_ride) }
 
     private var observedAlbumArt: android.graphics.Bitmap? = null
     private var previousAlbumArt: android.graphics.Bitmap? = null
@@ -928,6 +931,28 @@ class IslandView(context: Context) : View(context) {
     }
 
 
+    private fun drawActivityGlyph(
+        canvas: Canvas,
+        drawable: android.graphics.drawable.Drawable?,
+        centerX: Float,
+        centerY: Float,
+        sizeDp: Float,
+        rotation: Float = 0f
+    ) {
+        if (drawable == null) return
+        val halfSize = dp(sizeDp) / 2f
+        val save = canvas.save()
+        canvas.rotate(rotation, centerX, centerY)
+        drawable.setBounds(
+            (centerX - halfSize).toInt(),
+            (centerY - halfSize).toInt(),
+            (centerX + halfSize).toInt(),
+            (centerY + halfSize).toInt()
+        )
+        drawable.draw(canvas)
+        canvas.restoreToCount(save)
+    }
+
     private fun drawExpandedLiveActivity(canvas: Canvas) {
         val activity = LiveActivityStore.snapshot() ?: return
         controlPaint.color = Color.rgb(12, 13, 16)
@@ -947,41 +972,29 @@ class IslandView(context: Context) : View(context) {
                     activity.headline.contains("掉头") -> 180f
                     else -> 0f
                 }
-                val save = canvas.save()
-                canvas.rotate(direction, centerX, centerY)
-                val arrow = Path().apply {
-                    moveTo(centerX, centerY - dp(10f))
-                    lineTo(centerX + dp(8f), centerY + dp(5f))
-                    lineTo(centerX + dp(2.5f), centerY + dp(3f))
-                    lineTo(centerX + dp(2.5f), centerY + dp(10f))
-                    lineTo(centerX - dp(2.5f), centerY + dp(10f))
-                    lineTo(centerX - dp(2.5f), centerY + dp(3f))
-                    lineTo(centerX - dp(8f), centerY + dp(5f))
-                    close()
-                }
-                accentPaint.color = Color.WHITE
-                canvas.drawPath(arrow, accentPaint)
-                canvas.restoreToCount(save)
+                drawActivityGlyph(canvas, navigationActivityGlyph, centerX, centerY, 24f, direction)
             }
             activity.category.contains("外卖") -> {
                 val pulse = 0.55f + 0.45f * sin(phase.toDouble()).toFloat()
                 accentPaint.color = Color.WHITE
-                canvas.drawCircle(centerX, centerY, dp(5f + pulse * 2f), accentPaint)
-                for (i in 0..2) {
-                    val x = centerX + dp(12f + i * 5f)
-                    val alpha = (90 + 165 * (0.5f + 0.5f * sin(phase + i * 0.8f))).toInt().coerceIn(0, 255)
-                    accentPaint.alpha = alpha
-                    canvas.drawCircle(x, centerY, dp(2f), accentPaint)
-                }
+                accentPaint.style = Paint.Style.STROKE
+                accentPaint.strokeWidth = dp(1.4f)
+                accentPaint.alpha = (90 + pulse * 100).toInt().coerceIn(0, 190)
+                canvas.drawCircle(centerX, centerY, dp(15f + pulse * 2f), accentPaint)
+                accentPaint.style = Paint.Style.FILL
                 accentPaint.alpha = 255
+                drawActivityGlyph(canvas, deliveryActivityGlyph, centerX, centerY, 23f)
             }
             activity.category.contains("打车") -> {
-                accentPaint.color = Color.WHITE
                 val pulse = 0.5f + 0.5f * sin(phase.toDouble()).toFloat()
-                canvas.drawCircle(centerX, centerY, dp(7f), accentPaint)
-                controlPaint.color = Color.rgb(12, 13, 16)
-                canvas.drawCircle(centerX, centerY, dp(3f + pulse), controlPaint)
-                canvas.drawCircle(centerX + dp(13f), centerY, dp(2f), accentPaint)
+                accentPaint.color = Color.WHITE
+                accentPaint.style = Paint.Style.STROKE
+                accentPaint.strokeWidth = dp(1.2f)
+                accentPaint.alpha = (70 + pulse * 90).toInt().coerceIn(0, 160)
+                canvas.drawCircle(centerX, centerY, dp(15f + pulse), accentPaint)
+                accentPaint.style = Paint.Style.FILL
+                accentPaint.alpha = 255
+                drawActivityGlyph(canvas, rideActivityGlyph, centerX, centerY, 24f)
             }
             else -> {
                 accentPaint.color = Color.WHITE
