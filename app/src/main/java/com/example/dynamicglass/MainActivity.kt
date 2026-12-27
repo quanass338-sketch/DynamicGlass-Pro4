@@ -126,7 +126,6 @@ class MainActivity : Activity() {
         val accessibilityEnabled = isAccessibilityServiceEnabled()
         val running = IslandService.isRunning && accessibilityEnabled
         val callPermission = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        val currentTheme = GlassTheme.getCurrent(this)
         val isBottom = prefs.getBoolean("bottom_position", false)
         val noticeText = when {
             noticeEnabled && noticeConnected -> "已连接"
