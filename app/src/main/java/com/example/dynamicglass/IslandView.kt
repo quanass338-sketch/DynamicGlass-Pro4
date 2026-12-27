@@ -1605,18 +1605,42 @@ class IslandView(context: Context) : View(context) {
             textPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
             secondaryPaint.alpha = textPaint.alpha
             secondaryPaint.textSize = dp(9f)
-            canvas.drawText(fitText("${livePresentation.category} · 实时活动", width - dp(28f), secondaryPaint), dp(14f), dp(61f), secondaryPaint)
+            val contentLeft = dp(46f)
+            val contentWidth = (width - dp(60f)).coerceAtLeast(0f)
+            canvas.drawText(fitText("${livePresentation.category} · 实时活动", contentWidth, secondaryPaint), contentLeft, dp(61f), secondaryPaint)
+
+            // Give each supported activity a recognizable visual anchor. The glyph
+            // changes with the parsed activity type; it never implies an unknown state.
+            val glyphCenterX = dp(25f)
+            val glyphCenterY = dp(84f)
             val stageProgress = liveActivityStageProgress.coerceIn(0f, 1f)
+            val glyphSave = canvas.save()
+            val glyphScale = 0.88f + 0.12f * stageProgress
+            canvas.scale(glyphScale, glyphScale, glyphCenterX, glyphCenterY)
+            val glyphAlpha = (255f * stageProgress).toInt().coerceIn(0, 255)
+            val oldGlyphAlpha = albumArtPaint.alpha
+            albumArtPaint.alpha = glyphAlpha
+            when {
+                livePresentation.category.contains("导航") ->
+                    drawNavigationDirectionIndicator(canvas, glyphCenterX, glyphCenterY, livePresentation.stage)
+                livePresentation.category.contains("打车") ->
+                    drawVectorIndicator(canvas, R.drawable.dg_ic_ride_motion, glyphCenterX, glyphCenterY, 19f)
+                livePresentation.category.contains("外卖") ->
+                    drawVectorIndicator(canvas, R.drawable.dg_ic_delivery, glyphCenterX, glyphCenterY, 19f)
+            }
+            albumArtPaint.alpha = oldGlyphAlpha
+            canvas.restoreToCount(glyphSave)
+
             val stageSave = canvas.save()
             canvas.translate(0f, dp((1f - stageProgress) * 7f))
             val stageAlpha = (255f * stageProgress).toInt().coerceIn(0, 255)
             textPaint.alpha = stageAlpha
             textPaint.textSize = dp(12f)
-            canvas.drawText(fitText(livePresentation.stage, width - dp(28f), textPaint), dp(14f), dp(80f), textPaint)
+            canvas.drawText(fitText(livePresentation.stage, contentWidth, textPaint), contentLeft, dp(80f), textPaint)
             canvas.restoreToCount(stageSave)
             secondaryPaint.textSize = dp(9.5f)
-            canvas.drawText(fitText(livePresentation.detail, width - dp(28f), secondaryPaint), dp(14f), dp(98f), secondaryPaint)
-            drawLiveActivityMilestones(canvas, livePresentation.category, livePresentation.stage, dp(14f), dp(111f), width - dp(28f))
+            canvas.drawText(fitText(livePresentation.detail, contentWidth, secondaryPaint), contentLeft, dp(98f), secondaryPaint)
+            drawLiveActivityMilestones(canvas, livePresentation.category, livePresentation.stage, contentLeft, dp(111f), contentWidth)
             textPaint.alpha = oldAlpha
             secondaryPaint.alpha = oldSecondaryAlpha
             canvas.restoreToCount(activitySave)
