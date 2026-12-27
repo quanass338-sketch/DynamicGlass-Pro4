@@ -211,17 +211,44 @@ object LiveActivityStore {
         val normalized = text.trim().take(320)
         if (normalized.isBlank()) return
         if (!LiveActivityParser.isActionable(category, normalized)) return
-        val content = LiveActivityParser.parse(category, normalized)
-        val previous = current
-        if (previous?.packageName == packageName && previous.text == normalized &&
-            System.currentTimeMillis() - previous.updatedAt < 1_000L) return
+
         val now = System.currentTimeMillis()
-        current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, now)
-        terminalExpiresAt = if (LiveActivityParser.isTerminal(category, normalized)) now + TERMINAL_HOLD_MS else null
+        val content = LiveActivityParser.parse(category, normalized)
+        val isTerminal = LiveActivityParser.isTerminal(category, normalized)
+        val previous = current
+
+        // Once completion is detected, ignore stale in-progress labels from the
+        // same app during the short terminal display window.
+        val previousTerminalExpiry = terminalExpiresAt
+        if (previous?.packageName == packageName && previousTerminalExpiry != null &&
+            now < previousTerminalExpiry && !isTerminal) return
+
+        val sameActivity = previous?.packageName == packageName &&
+            previous.category == category && previous.text == normalized
+        if (sameActivity && previousTerminalExpiry != null && isTerminal) {
+            // Do not let repeated completion events keep a finished activity alive.
+            return
+        }
+
+        val next = Snapshot(
+            packageName, category, normalized,
+            content.headline, content.detail, content.status, now
+        )
+        val samePresentation = previous != null &&
+            previous.packageName == next.packageName &&
+            previous.category == next.category &&
+            previous.headline == next.headline &&
+            previous.detail == next.detail &&
+            previous.status == next.status
+
+        // Identical progress events act as a local heartbeat: extend the stale
+        // timeout without forcing a redraw or restarting the island animation.
+        current = next
+        terminalExpiresAt = if (isTerminal) now + TERMINAL_HOLD_MS else null
         mainHandler.removeCallbacks(expiryRunnable)
-        val lifetime = (terminalExpiresAt ?: (now + MAX_AGE_MS)) - now
-        mainHandler.postDelayed(expiryRunnable, lifetime + 25L)
-        notifyListeners()
+        val expiresAt = terminalExpiresAt ?: (now + MAX_AGE_MS)
+        mainHandler.postDelayed(expiryRunnable, (expiresAt - now) + 25L)
+        if (!samePresentation) notifyListeners()
     }
 
     fun clear() {
