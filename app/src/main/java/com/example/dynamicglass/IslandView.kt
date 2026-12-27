@@ -1655,6 +1655,7 @@ class IslandView(context: Context) : View(context) {
         if (expanded == targetExpanded && expansionSpring.target == target &&
             expansionSpring.isAtRest) return
         expanded = targetExpanded
+        syncNotificationIconAnimation()
         // Request the new WRAP_CONTENT window bounds immediately; the spring
         // then animates the measured capsule from its current progress.
         requestLayout()

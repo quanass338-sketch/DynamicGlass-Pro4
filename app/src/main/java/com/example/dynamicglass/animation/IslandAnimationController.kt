@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.View
 import com.example.dynamicglass.R
+import com.example.dynamicglass.NotificationAnimationKind
 
 /**
  * Owns packaged AnimatedVectorDrawable assets used by the capsule.
@@ -26,9 +27,36 @@ class IslandAnimationController(
             ?.also { it.callback = host }
     }
 
+    private val messageMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_message_motion) }
+    private val deliveryMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_delivery_motion) }
+    private val rideMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_ride_motion) }
+    private val navigationMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_navigation_motion) }
+
+    private fun load(resourceId: Int): AnimatedVectorDrawable? =
+        (context.getDrawable(resourceId) as? AnimatedVectorDrawable)?.also { it.callback = host }
+
     fun sync(callRinging: Boolean, otpActive: Boolean, attached: Boolean, paused: Boolean) {
         syncDrawable(callPulse, callRinging && attached && !paused)
         syncDrawable(otpPulse, otpActive && attached && !paused)
+    }
+
+    fun syncNotification(kind: NotificationAnimationKind, active: Boolean, attached: Boolean, paused: Boolean) {
+        val enabled = active && attached && !paused
+        syncDrawable(messageMotion, enabled && kind == NotificationAnimationKind.MESSAGE)
+        syncDrawable(deliveryMotion, enabled && kind == NotificationAnimationKind.DELIVERY)
+        syncDrawable(rideMotion, enabled && kind == NotificationAnimationKind.RIDE)
+        syncDrawable(navigationMotion, enabled && kind == NotificationAnimationKind.NAVIGATION)
+    }
+
+    fun drawNotification(canvas: Canvas, kind: NotificationAnimationKind, centerX: Float, centerY: Float, size: Int): Boolean {
+        val drawable = when (kind) {
+            NotificationAnimationKind.MESSAGE -> messageMotion
+            NotificationAnimationKind.DELIVERY -> deliveryMotion
+            NotificationAnimationKind.RIDE -> rideMotion
+            NotificationAnimationKind.NAVIGATION -> navigationMotion
+            NotificationAnimationKind.GENERIC -> null
+        }
+        return draw(drawable, canvas, centerX, centerY, size)
     }
 
     fun drawCall(canvas: Canvas, centerX: Float, centerY: Float, size: Int): Boolean =
@@ -40,6 +68,10 @@ class IslandAnimationController(
     fun stopAll() {
         callPulse?.stop()
         otpPulse?.stop()
+        messageMotion?.stop()
+        deliveryMotion?.stop()
+        rideMotion?.stop()
+        navigationMotion?.stop()
     }
 
     private fun syncDrawable(drawable: AnimatedVectorDrawable?, shouldRun: Boolean) {

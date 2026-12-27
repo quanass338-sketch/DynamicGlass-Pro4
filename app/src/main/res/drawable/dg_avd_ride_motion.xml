@@ -1,0 +1,3 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/dg_ic_ride_motion">
+    <target android:name="rideMotion" android:animation="@animator/dg_ride_motion" />
+</animated-vector>

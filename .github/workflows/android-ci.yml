@@ -63,6 +63,11 @@ jobs:
           grep -q "res/drawable/dg_avd_otp_pulse.xml" /tmp/dynamicglass-apk-files.txt
           grep -q "res/animator/dg_call_pulse_scale_x.xml" /tmp/dynamicglass-apk-files.txt
           grep -q "res/animator/dg_otp_pulse_scale_x.xml" /tmp/dynamicglass-apk-files.txt
+          for family in message delivery ride navigation; do
+            grep -q "res/drawable/dg_avd_${family}_motion.xml" /tmp/dynamicglass-apk-files.txt
+            grep -q "res/drawable/dg_ic_${family}_motion.xml" /tmp/dynamicglass-apk-files.txt
+            grep -q "res/animator/dg_${family}_motion.xml" /tmp/dynamicglass-apk-files.txt
+          done
 
       - name: Verify official Gradle Wrapper JAR
         run: echo "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
