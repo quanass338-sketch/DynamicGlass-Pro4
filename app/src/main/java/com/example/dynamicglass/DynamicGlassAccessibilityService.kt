@@ -190,6 +190,7 @@ object LiveActivityStore {
             val remaining = expiresAt - now
             if (remaining <= 0L) {
                 current = null
+                terminalExpiresAt = null
                 notifyListeners()
             } else {
                 mainHandler.postDelayed(this, remaining + 25L)
@@ -199,7 +200,8 @@ object LiveActivityStore {
 
     fun snapshot(): Snapshot? {
         val value = current ?: return null
-        return value.takeIf { System.currentTimeMillis() - it.updatedAt <= MAX_AGE_MS }
+        val expiresAt = terminalExpiresAt ?: (value.updatedAt + MAX_AGE_MS)
+        return value.takeIf { System.currentTimeMillis() < expiresAt }
     }
 
     fun addListener(listener: () -> Unit) { listeners.add(listener) }
