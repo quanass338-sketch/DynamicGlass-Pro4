@@ -184,9 +184,15 @@ class IslandView(context: Context) : View(context) {
     private var notificationIconProgress = 1f
     private var notificationIconAnimator: ValueAnimator? = null
     private var notificationIconGeneration = 0L
+    private var lastBatteryPluggedIn: Boolean? = null
+    private var batteryTransitionProgress = 1f
+    private var batteryTransition: BatteryTransitionPolicy.Transition? = null
+    private var batteryTransitionAnimator: ValueAnimator? = null
+    private var batteryTransitionGeneration = 0L
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            syncBatteryConnectionTransition()
             syncAlbumArtTransition()
             syncNotificationIconAnimation()
             syncLiveActivityTransition()
@@ -316,6 +322,7 @@ class IslandView(context: Context) : View(context) {
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
+        lastBatteryPluggedIn = BatteryStatusStore.snapshot()?.pluggedIn
         callStateListener()
         syncNotificationIconAnimation()
         syncSpecialAnimation()
@@ -361,6 +368,10 @@ class IslandView(context: Context) : View(context) {
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
+        batteryTransitionGeneration++
+        batteryTransitionAnimator?.cancel()
+        batteryTransitionAnimator = null
+        batteryTransition = null
         albumArtTransitionAnimator = null
         previousAlbumArt = null
         observedAlbumArt = MediaBridge.albumArt
@@ -381,6 +392,11 @@ class IslandView(context: Context) : View(context) {
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
+        batteryTransitionGeneration++
+        batteryTransitionAnimator?.cancel()
+        batteryTransitionAnimator = null
+        batteryTransition = null
+        batteryTransitionProgress = 1f
         lastSpecialIdentity = null
         liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
@@ -760,6 +776,42 @@ class IslandView(context: Context) : View(context) {
             start()
         }
     }
+    private fun syncBatteryConnectionTransition() {
+        val pluggedIn = BatteryStatusStore.snapshot()?.pluggedIn ?: return
+        val previous = lastBatteryPluggedIn
+        lastBatteryPluggedIn = pluggedIn
+        val transition = BatteryTransitionPolicy.transition(previous, pluggedIn) ?: return
+        if (IslandActivityScheduler.primaryActivity() != IslandActivityScheduler.Activity.BATTERY) return
+
+        batteryTransitionAnimator?.cancel()
+        batteryTransition = transition
+        batteryTransitionProgress = 0f
+        val generation = ++batteryTransitionGeneration
+        batteryTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                if (generation != batteryTransitionGeneration) return@addUpdateListener
+                batteryTransitionProgress = animator.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (generation == batteryTransitionGeneration) {
+                        batteryTransitionProgress = 1f
+                        batteryTransition = null
+                        batteryTransitionAnimator = null
+                        invalidate()
+                    }
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (generation == batteryTransitionGeneration) batteryTransitionAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     private fun syncSpecialAnimation() {
         val activity = IslandActivityScheduler.primaryActivity()
         val notice = NotificationStore.getCurrent()
@@ -888,6 +940,23 @@ class IslandView(context: Context) : View(context) {
                 }
             }
             IslandActivityScheduler.Activity.BATTERY -> {
+                batteryTransition?.let { transition ->
+                    val progress = batteryTransitionProgress.coerceIn(0f, 1f)
+                    val radius = when (transition) {
+                        BatteryTransitionPolicy.Transition.PLUGGED_IN -> dp(7f + 17f * progress)
+                        BatteryTransitionPolicy.Transition.UNPLUGGED -> dp(7f + 17f * (1f - progress))
+                    }
+                    val previousAlpha = accentPaint.alpha
+                    val previousStyle = accentPaint.style
+                    val previousStroke = accentPaint.strokeWidth
+                    accentPaint.style = Paint.Style.STROKE
+                    accentPaint.strokeWidth = dp(2f)
+                    accentPaint.alpha = ((1f - progress) * 210f).toInt().coerceIn(0, 210)
+                    canvas.drawCircle(x, centerY, radius, accentPaint)
+                    accentPaint.alpha = previousAlpha
+                    accentPaint.style = previousStyle
+                    accentPaint.strokeWidth = previousStroke
+                }
                 when (BatteryVisualState.from(BatteryStatusStore.snapshot())) {
                     BatteryVisualState.CHARGING -> {
                         // A lightweight halo runs only while this battery activity is visible.
