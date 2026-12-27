@@ -182,7 +182,7 @@ class IslandService : Service() {
         val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        val targetY = if (bottom) dp(28) else 0
+        val targetY = if (bottom) dp(28) else resolveTopCutoutOffset(view)
         if (params.gravity != targetGravity || params.y != targetY) {
             params.gravity = targetGravity
             params.y = targetY
@@ -192,6 +192,34 @@ class IslandService : Service() {
                 scheduleOverlayRecovery()
             }
         }
+    }
+
+    /**
+     * Align the compact capsule's vertical center with the physical camera cutout.
+     * The expanded surface then grows downward from this stable top anchor.
+     * If the OEM does not expose cutout bounds to overlay windows, retain the
+     * previous top-edge position rather than guessing from status-bar dimensions.
+     */
+    private fun resolveTopCutoutOffset(view: View): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0
+        val wm = windowManager ?: return 0
+        val cutout = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                wm.currentWindowMetrics.windowInsets.displayCutout
+            } else {
+                view.rootWindowInsets?.displayCutout
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read display cutout bounds", e)
+            null
+        } ?: return 0
+        val screenCenterX = resources.displayMetrics.widthPixels / 2
+        val cameraBounds = cutout.boundingRects
+            .filter { !it.isEmpty }
+            .minByOrNull { kotlin.math.abs(it.centerX() - screenCenterX) }
+            ?: return 0
+        val compactCapsuleHeight = dp(38)
+        return (cameraBounds.centerY() - compactCapsuleHeight / 2).coerceAtLeast(0)
     }
 
     private fun switchToNotificationFallback() {
@@ -420,6 +448,9 @@ class IslandService : Service() {
             wm.addView(view, params)
             islandView = view
             layoutParams = params
+            // Overlay insets are available only after attachment on some OEM builds.
+            // Re-evaluate once the view has received its initial window insets.
+            view.post { updatePositionIfNeeded() }
             if (keyguardManager?.isKeyguardLocked == true) {
                 view.visibility = View.GONE
                 view.pauseAnimation()
