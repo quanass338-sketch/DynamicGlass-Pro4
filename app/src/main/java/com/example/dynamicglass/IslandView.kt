@@ -235,6 +235,7 @@ class IslandView(context: Context) : View(context) {
                 expanded && MediaBridge.isPlaying -> 120L
                 MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 500L
                 theme.isAnimated -> 120L
+                BatteryStatusStore.snapshot()?.charging == true -> 160L
                 else -> return
             }
             if (theme.isAnimated) {
@@ -249,7 +250,7 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying)) {
+        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying) || BatteryStatusStore.snapshot()?.charging == true) {
             handler.post(animRunnable)
         }
     }
@@ -360,7 +361,9 @@ class IslandView(context: Context) : View(context) {
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
         val liveActivityActive = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY
-        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) (screenWidthDp - 64).coerceIn(260, 304).toFloat() else (baseWidthDp + 112).coerceAtMost((screenWidthDp - 48).coerceAtLeast(120)).toFloat()
+        val configuredMediaWidth = prefs.getInt("media_expanded_width_dp", 248)
+        val mediaMaxWidth = (screenWidthDp - 32).coerceIn(220, 290)
+        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) configuredMediaWidth.coerceIn(220, mediaMaxWidth).toFloat() else (baseWidthDp + 96).coerceAtMost((screenWidthDp - 48).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
         val expandedHeightDp = when {
             MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant() -> 238f
@@ -623,7 +626,20 @@ class IslandView(context: Context) : View(context) {
             canvas.drawRoundRect(dp(21f), centerY - pauseHeight / 2f,
                 dp(23.5f), centerY + pauseHeight / 2f, dp(1.2f), dp(1.2f), accentPaint)
         } else {
-            canvas.drawCircle(dp(21f), centerY, dp(4f), accentPaint)
+            val battery = BatteryStatusStore.snapshot()
+            if (notice == null && battery?.charging == true) {
+                // Original vector-style charging glyph: drawn locally, so no image
+                // download or external animation asset is required at runtime.
+                val pulse = 0.72f + 0.28f * sin(phase.toDouble()).toFloat()
+                val bolt = Path().apply {
+                    moveTo(dp(22f), centerY - dp(9f)); lineTo(dp(14f), centerY + dp(1f))
+                    lineTo(dp(19f), centerY + dp(1f)); lineTo(dp(17f), centerY + dp(9f))
+                    lineTo(dp(27f), centerY - dp(3f)); lineTo(dp(21f), centerY - dp(3f)); close()
+                }
+                accentPaint.alpha = (255f * pulse).toInt().coerceIn(0, 255)
+                canvas.drawPath(bolt, accentPaint)
+                accentPaint.alpha = 255
+            }
         }
 
         textPaint.textSize = dp(11.5f)
@@ -639,10 +655,6 @@ class IslandView(context: Context) : View(context) {
             drawCameraSafeActivityLabel(canvas, label, baseline, 255, 0f)
         }
 
-        if (hasMedia || notice != null) {
-            val dotX = width - dp(14f)
-            canvas.drawCircle(dotX, centerY, dp(2.5f), accentPaint)
-        }
     }
 
     /**
@@ -1219,7 +1231,10 @@ class IslandView(context: Context) : View(context) {
         expansionAnimator?.cancel()
         val target = if (targetExpanded) 1f else 0f
         val distance = abs(target - expansionProgress).coerceIn(0f, 1f)
-        val animationDuration = (190L + (210L * distance).toLong()).coerceIn(190L, 400L)
+        val speedPercent = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("animation_speed_percent", 100).coerceIn(60, 160)
+        val animationDuration = ((190L + (210L * distance).toLong()) * 100L / speedPercent)
+            .coerceIn(140L, 520L)
 
         expansionAnimator = ValueAnimator.ofFloat(expansionProgress, target).apply {
             duration = animationDuration
