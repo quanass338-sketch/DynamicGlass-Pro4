@@ -1,5 +1,7 @@
 package com.example.dynamicglass
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
@@ -778,6 +780,16 @@ class IslandView(context: Context) : View(context) {
                 notificationIconProgress = (it.animatedValue as Float).coerceIn(0f, 1f)
                 invalidate()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (generation != notificationIconGeneration) return
+                    notificationIconProgress = 1f
+                    if (notificationIconAnimator === animation) {
+                        notificationIconAnimator = null
+                    }
+                    invalidate()
+                }
+            })
             start()
         }
     }
