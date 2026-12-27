@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.View
@@ -26,6 +28,8 @@ import android.view.WindowManager
 class IslandService : Service() {
     private var windowManager: WindowManager? = null
     private var keyguardManager: KeyguardManager? = null
+    private var displayManager: DisplayManager? = null
+    private var isDisplayListenerRegistered = false
     private var islandView: IslandView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var latestDisplayCutout: DisplayCutout? = null
@@ -76,6 +80,20 @@ class IslandService : Service() {
         }
     }
 
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                // Some foldable display-mode transitions update display metrics
+                // before (or without) a useful configuration callback.
+                refreshDisplayGeometry()
+            }
+        }
+    }
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (context == null || intent?.action != Intent.ACTION_BATTERY_CHANGED) return
@@ -121,6 +139,8 @@ class IslandService : Service() {
         }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        registerDisplayListener()
         QuickActionsHelper.registerTorchCallback(this, this) { islandView?.postInvalidate() }
         registerScreenReceiver()
         registerBatteryReceiver()
@@ -176,8 +196,23 @@ class IslandService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        refreshDisplayGeometry()
+    }
+
+    private fun registerDisplayListener() {
+        if (isDisplayListenerRegistered) return
+        val manager = displayManager ?: return
+        try {
+            manager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+            isDisplayListenerRegistered = true
+        } catch (e: Exception) {
+            isDisplayListenerRegistered = false
+            Log.w(TAG, "registerDisplayListener failed", e)
+        }
+    }
+
+    private fun refreshDisplayGeometry() {
         islandView?.refreshConfig()
-        // Fold/unfold and display-mode changes can replace the cutout geometry.
         refreshCutoutAlignment()
     }
 
@@ -505,6 +540,12 @@ class IslandService : Service() {
         getSystemService(NotificationManager::class.java).cancel(LIVE_UPDATE_NOTIFICATION_ID)
         lastLiveUpdateSignature = null
         unregisterPresentationListeners()
+        if (isDisplayListenerRegistered) {
+            try { displayManager?.unregisterDisplayListener(displayListener) }
+            catch (e: Exception) { Log.w(TAG, "unregisterDisplayListener failed", e) }
+            isDisplayListenerRegistered = false
+        }
+        displayManager = null
         QuickActionsHelper.unregisterTorchCallback(this, this)
         CallStateStore.stop()
         if (isBatteryReceiverRegistered) {
