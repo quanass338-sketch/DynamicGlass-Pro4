@@ -50,15 +50,28 @@ note "AAPT2 architecture/runtime check"
 "$AAPT2" version >/dev/null 2>&1 || fail "AAPT2 cannot execute on this device: $AAPT2. Use a Termux/Bionic ARM64 build, not the Google Linux x86_64 binary."
 printf 'Using AAPT2: %s\n' "$AAPT2"
 
-ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-[ -x "$ZIPALIGN" ] || fail "zipalign is missing or not executable: $ZIPALIGN"
-[ -f "$APKSIGNER" ] || fail "apksigner is missing: $APKSIGNER"
+SDK_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+ZIPALIGN="$SDK_BUILD_TOOLS/zipalign"
+APKSIGNER="$SDK_BUILD_TOOLS/apksigner"
+
+# Google-hosted Linux SDK archives contain x86_64 native tools. Prefer the
+# Bionic/ARM64 tools installed by Termux and wire them into this SDK version.
+if [ -x "$PREFIX/bin/zipalign" ]; then
+  ZIPALIGN="$PREFIX/bin/zipalign"
+  ln -sf "$ZIPALIGN" "$SDK_BUILD_TOOLS/zipalign"
+fi
+if [ -x "$PREFIX/bin/apksigner" ]; then
+  APKSIGNER="$PREFIX/bin/apksigner"
+  ln -sf "$APKSIGNER" "$SDK_BUILD_TOOLS/apksigner"
+fi
+
+[ -x "$ZIPALIGN" ] || fail "zipalign is missing. Install the Termux package that provides it (usually: pkg install aapt)."
+[ -x "$APKSIGNER" ] || fail "apksigner is missing. Install it with: pkg install apksigner"
 set +e
 "$ZIPALIGN" -h >/dev/null 2>&1
 ZIPALIGN_STATUS=$?
 set -e
-[ "$ZIPALIGN_STATUS" -le 1 ] || fail "zipalign cannot execute on this ARM64 Termux environment (exit $ZIPALIGN_STATUS). Replace it with a compatible Termux/Bionic ARM64 build."
+[ "$ZIPALIGN_STATUS" -le 1 ] || fail "zipalign cannot execute on this ARM64 Termux environment (exit $ZIPALIGN_STATUS). Install a Termux/Bionic ARM64 build."
 "$APKSIGNER" version >/dev/null 2>&1 || fail "apksigner cannot run with the current Java runtime."
 
 note "SDK and build configuration"
