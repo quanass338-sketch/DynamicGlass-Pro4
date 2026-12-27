@@ -215,6 +215,8 @@ class MainActivity : Activity() {
         addSeek(root, "media_expanded_width_dp", 248, 220, 290)
         addFull(label("展开/收起动画速度 (%) · 数值越大越快"))
         addSeek(root, "animation_speed_percent", 100, 60, 160)
+        addFull(label("通知入场动画速度 (%) · 数值越大越快"))
+        addSeek(root, "notification_animation_speed_percent", 100, 60, 160)
         positionButton = button("") {
             prefs.edit().putBoolean("bottom_position", !prefs.getBoolean("bottom_position", false)).apply()
             notifyServiceRefresh()
