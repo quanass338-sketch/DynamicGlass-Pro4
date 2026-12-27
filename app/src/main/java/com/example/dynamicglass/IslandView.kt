@@ -230,26 +230,28 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun hasAnimatedLiveActivity(): Boolean {
+        val category = LiveActivityStore.snapshot()?.category.orEmpty()
+        return category.contains("导航") || category.contains("外卖") || category.contains("打车")
+    }
+
     private val animRunnable = object : Runnable {
         override fun run() {
             if (isPaused || !isAttachedToWindow) return
             val theme = GlassTheme.getCurrent(context)
-            // Refresh playback progress at ~60 FPS while expanded. Keep the
-            // animated theme's visual phase tied to its original 80 ms cadence.
-            // Playback progress does not need a 60 FPS redraw. Use a slower
-            // cadence while expanded and an inexpensive cadence while collapsed.
-            // Live-activity text is event-driven; its store notifies listeners on
-            // changes and expiry, so it must not keep a permanent frame loop alive.
+            val animatedActivity = hasAnimatedLiveActivity()
+            // Keep event-driven text updates separate from the modest animation
+            // loop required by delivery, ride-hailing and navigation glyphs.
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> 120L
                 MediaBridge.hasActiveSession && MediaBridge.isPlaying -> 500L
+                expanded && animatedActivity -> 180L
+                animatedActivity -> 420L
                 theme.isAnimated -> 120L
-                // Charging pulse is decorative; keep it visibly animated without
-                // forcing frequent redraws while the island is otherwise idle.
                 BatteryStatusStore.snapshot()?.charging == true -> 220L
                 else -> return
             }
-            if (theme.isAnimated || BatteryStatusStore.snapshot()?.charging == true) {
+            if (theme.isAnimated || animatedActivity || BatteryStatusStore.snapshot()?.charging == true) {
                 phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
@@ -261,7 +263,9 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || (MediaBridge.hasActiveSession && MediaBridge.isPlaying) || BatteryStatusStore.snapshot()?.charging == true) {
+        if (theme.isAnimated || hasAnimatedLiveActivity() ||
+            (MediaBridge.hasActiveSession && MediaBridge.isPlaying) ||
+            BatteryStatusStore.snapshot()?.charging == true) {
             handler.post(animRunnable)
         }
     }
@@ -972,6 +976,14 @@ class IslandView(context: Context) : View(context) {
                     activity.headline.contains("掉头") -> 180f
                     else -> 0f
                 }
+                val pulse = 0.5f + 0.5f * sin(phase.toDouble()).toFloat()
+                accentPaint.color = Color.WHITE
+                accentPaint.style = Paint.Style.STROKE
+                accentPaint.strokeWidth = dp(1.3f)
+                accentPaint.alpha = (55 + pulse * 105).toInt().coerceIn(0, 160)
+                canvas.drawCircle(centerX, centerY, dp(15f + pulse * 2.5f), accentPaint)
+                accentPaint.style = Paint.Style.FILL
+                accentPaint.alpha = 255
                 drawActivityGlyph(canvas, navigationActivityGlyph, centerX, centerY, 24f, direction)
             }
             activity.category.contains("外卖") -> {
