@@ -30,6 +30,11 @@ class NotificationAccessService : NotificationListenerService() {
     private val notificationSnapshotGate = NotificationSnapshotGate()
     private val mediaRefreshGate = MediaRefreshGate()
 
+    override fun onCreate() {
+        super.onCreate()
+        NotificationStore.initialize(applicationContext)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         synchronized(lifecycleLock) {

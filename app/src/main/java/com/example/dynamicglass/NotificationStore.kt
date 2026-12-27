@@ -3,6 +3,7 @@ package com.example.dynamicglass
 import android.app.PendingIntent
 import android.graphics.Bitmap
 import android.app.RemoteInput
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
@@ -66,9 +67,32 @@ data class NoticeAppGroup(
 
 object NotificationStore {
     private const val MAX_NOTICES = 15
+    private const val STATE_PREFS = "dynamic_glass_notification_state"
+    private const val READ_KEYS_PREF = "read_notification_keys"
     private val lock = Any()
     private val items = mutableListOf<NoticeItem>()
     private val readKeys = mutableSetOf<String>()
+    private var appContext: Context? = null
+
+    /** Loads locally persisted read markers before the notification listener syncs. */
+    fun initialize(context: Context) {
+        synchronized(lock) {
+            appContext = context.applicationContext
+            readKeys.clear()
+            readKeys.addAll(
+                appContext?.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+                    ?.getStringSet(READ_KEYS_PREF, emptySet())
+                    .orEmpty()
+            )
+        }
+    }
+
+    private fun persistReadKeysLocked() {
+        appContext?.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putStringSet(READ_KEYS_PREF, readKeys.toSet())
+            ?.apply()
+    }
     private var recentlyDismissed: NoticeItem? = null
     private var selectedGroupPackage: String? = null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -125,7 +149,7 @@ object NotificationStore {
 
             items.removeAll { it.key == sanitized.key }
             // A fresh post/update returns this notification to unread state.
-            readKeys.remove(sanitized.key)
+            if (readKeys.remove(sanitized.key)) persistReadKeysLocked()
             items.add(0, sanitized)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
@@ -188,7 +212,8 @@ object NotificationStore {
             val clearedUndo = recentlyDismissed?.key == safeKey
 
             if (clearedUndo) recentlyDismissed = null
-            readKeys.remove(safeKey)
+            val removedReadMarker = readKeys.remove(safeKey)
+            if (removedReadMarker) persistReadKeysLocked()
 
             if (removedFromQueue) {
                 // Preserve the selected notification by identity when another item is removed.
@@ -208,7 +233,8 @@ object NotificationStore {
             val hadState = items.isNotEmpty() || recentlyDismissed != null
 
             items.clear()
-            readKeys.clear()
+            // Keep read markers while the listener reconnects. replaceAll() prunes
+            // markers for notifications that are no longer active.
             recentlyDismissed = null
             selectedGroupPackage = null
             currentIndex = 0
@@ -247,7 +273,7 @@ object NotificationStore {
     fun markRead(key: String): Boolean {
         val changed = synchronized(lock) {
             if (items.none { it.key == key }) return@synchronized false
-            readKeys.add(key)
+            readKeys.add(key).also { if (it) persistReadKeysLocked() }
         }
         if (changed) notifyListeners()
         return changed
@@ -410,6 +436,7 @@ object NotificationStore {
             val retainedReadKeys = readKeys.intersect(cleaned.map { it.key }.toSet())
             readKeys.clear()
             readKeys.addAll(retainedReadKeys)
+            persistReadKeysLocked()
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)

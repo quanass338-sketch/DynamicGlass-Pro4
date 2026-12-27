@@ -1,5 +1,6 @@
 package com.example.dynamicglass
 
+import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -21,12 +23,29 @@ class NotificationStoreTest {
 
     @Before
     fun setUp() {
+        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        context.getSharedPreferences("dynamic_glass_notification_state", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        NotificationStore.initialize(context)
         NotificationStore.replaceAll(emptyList())
     }
 
     @After
     fun tearDown() {
         NotificationStore.replaceAll(emptyList())
+    }
+
+    @Test
+    fun readStateSurvivesStoreReinitializationAndFreshUpdateResetsUnread() {
+        NotificationStore.replaceAll(listOf(notice("persisted", timestamp = 100L)))
+        assertTrue(NotificationStore.markRead("persisted"))
+        assertEquals(0, NotificationStore.unreadCount())
+
+        NotificationStore.initialize(RuntimeEnvironment.getApplication())
+        assertEquals(0, NotificationStore.unreadCount())
+
+        NotificationStore.addOrUpdate(notice("persisted", title = "Updated", timestamp = 200L))
+        assertEquals(1, NotificationStore.unreadCount())
     }
 
     @Test
