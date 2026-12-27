@@ -1718,6 +1718,13 @@ class IslandView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
+            MotionEvent.ACTION_OUTSIDE -> {
+                // FLAG_WATCH_OUTSIDE_TOUCH delivers one non-consuming event when
+                // the user taps beyond this window. The underlying app still
+                // receives its normal touch sequence.
+                collapseForOutsideTap()
+                return true
+            }
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
