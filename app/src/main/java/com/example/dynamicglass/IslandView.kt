@@ -886,6 +886,42 @@ class IslandView(context: Context) : View(context) {
     }
 
     /**
+     * Multicolor playback spectrum for the expanded player. This is a local,
+     * deterministic visualizer (no microphone capture, audio permission or network).
+     * It shares the existing playback frame loop, so there is no second ticker.
+     */
+    private fun drawExpandedMediaVisualizer(canvas: Canvas) {
+        val barCount = 13
+        val barWidth = dp(2.2f)
+        val gap = dp(2.0f)
+        val totalWidth = barCount * barWidth + (barCount - 1) * gap
+        val centerX = width / 2f
+        val centerY = dp(130f)
+        val phase = SystemClock.uptimeMillis() / 185.0
+        val paint = accentPaint
+        val previousColor = paint.color
+        val previousAlpha = paint.alpha
+        repeat(barCount) { index ->
+            val envelope = kotlin.math.abs(kotlin.math.sin(phase + index * 0.58))
+            val overtone = kotlin.math.abs(kotlin.math.sin(phase * 0.63 + index * 1.07))
+            val amplitude = if (MediaBridge.isPlaying) {
+                (envelope * 0.7 + overtone * 0.3).toFloat()
+            } else 0.12f
+            val barHeight = dp(2.5f + 10f * amplitude)
+            val left = centerX - totalWidth / 2f + index * (barWidth + gap)
+            val hue = (190f + index * 13f + (phase * 12f).toFloat()) % 360f
+            paint.color = Color.HSVToColor(235, floatArrayOf(hue, 0.78f, 1f))
+            paint.alpha = if (MediaBridge.isPlaying) 235 else 105
+            canvas.drawRoundRect(
+                left, centerY - barHeight / 2f, left + barWidth, centerY + barHeight / 2f,
+                barWidth / 2f, barWidth / 2f, paint
+            )
+        }
+        paint.color = previousColor
+        paint.alpha = previousAlpha
+    }
+
+    /**
      * Full-width offline media surface, using the active MediaSession artwork.
      * Metadata, seek track and transport controls form a dedicated player layout.
      */
@@ -912,6 +948,7 @@ class IslandView(context: Context) : View(context) {
         secondaryPaint.textSize = dp(12f)
         secondaryPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
+        drawExpandedMediaVisualizer(canvas)
         textPaint.textAlign = Paint.Align.LEFT
         secondaryPaint.textAlign = Paint.Align.LEFT
 
