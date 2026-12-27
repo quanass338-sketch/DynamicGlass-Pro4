@@ -118,6 +118,10 @@ class IslandView(context: Context) : View(context) {
     private val nextNoticeRect = RectF()
     private val currentNoticeCardRect = RectF()
     private val groupFilterRect = RectF()
+    private val groupPickerRowRects = List(5) { RectF() }
+    private var groupPickerPackages: List<String?> = emptyList()
+    private var groupPickerOpen = false
+    private var groupPickerPage = 0
     private val nextNoticeCardRect = RectF()
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
@@ -151,7 +155,7 @@ class IslandView(context: Context) : View(context) {
     private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
-        NONE, CAPSULE, OPEN_NOTICE_APP, GROUP_FILTER, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, CURRENT_NOTICE_CARD, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, OPEN_NOTICE_APP, GROUP_FILTER, GROUP_PICKER_ROW, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, CURRENT_NOTICE_CARD, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -453,6 +457,7 @@ class IslandView(context: Context) : View(context) {
         val expandedHeightDp = when {
             isMediaExpanded -> prefs.getInt("media_expanded_height_dp", 238).coerceIn(180, 260).toFloat()
             liveActivityActive -> prefs.getInt("popup_height_dp", 132).coerceIn(110, 220).toFloat()
+            groupPickerOpen -> 220f
             else -> prefs.getInt("popup_height_dp", 132).coerceIn(82, 220).toFloat() +
                 42f * noticeDetailProgress.coerceIn(0f, 1f)
         }
@@ -527,6 +532,10 @@ class IslandView(context: Context) : View(context) {
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
         appLaunchRect.set(appIconRect)
         groupFilterRect.set(dp(32f), dp(50f), detailTextRight, dp(70f))
+        groupPickerRowRects.forEachIndexed { index, rect ->
+            val top = dp(78f + index * 25f)
+            rect.set(dp(12f), top, w - dp(12f), top + dp(22f))
+        }
         noticeDetailRect.set(dp(34f), dp(72f), detailTextRight, dp(124f))
         val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
         if (mediaShowcase) {
@@ -1276,14 +1285,18 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
             canvas.restoreToCount(compactSave)
 
-            // Render a true two-card page from the queue. Page swipes advance by two.
-            val pageSnapshot = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) NotificationStore.pageSnapshot() else null
-            val firstPageNotice = pageSnapshot?.first
-            val secondPageNotice = pageSnapshot?.second
-            if (firstPageNotice != null && height >= dp(112f)) {
-                drawNotificationMiniCard(canvas, currentNoticeCardRect, firstPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2)
-                if (secondPageNotice != null) {
-                    drawNotificationMiniCard(canvas, nextNoticeCardRect, secondPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2 + 1)
+            if (groupPickerOpen && !MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) {
+                drawNotificationGroupPicker(canvas, groups, selectedGroup)
+            } else {
+                // Render a true two-card page from the queue. Page swipes advance by two.
+                val pageSnapshot = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) NotificationStore.pageSnapshot() else null
+                val firstPageNotice = pageSnapshot?.first
+                val secondPageNotice = pageSnapshot?.second
+                if (firstPageNotice != null && height >= dp(112f)) {
+                    drawNotificationMiniCard(canvas, currentNoticeCardRect, firstPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2)
+                    if (secondPageNotice != null) {
+                        drawNotificationMiniCard(canvas, nextNoticeCardRect, secondPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2 + 1)
+                    }
                 }
             }
 
@@ -1348,6 +1361,46 @@ class IslandView(context: Context) : View(context) {
             textPaint.color = Color.WHITE
         }
         canvas.restoreToCount(noticeCanvasSave)
+    }
+
+    private fun drawNotificationGroupPicker(
+        canvas: Canvas,
+        groups: List<NoticeAppGroup>,
+        selectedGroup: String?
+    ) {
+        val pageCount = (groups.size + 3) / 4
+        groupPickerPage = groupPickerPage.coerceIn(0, pageCount.coerceAtLeast(1) - 1)
+        val start = groupPickerPage * 4
+        val visibleGroups = groups.drop(start).take(4)
+        groupPickerPackages = listOf<String?>(null) + visibleGroups.map { it.packageName }
+        val labels = listOf("全部应用 · ${NotificationStore.unreadCount()}条未读") +
+            visibleGroups.map { group ->
+                "${group.appName} · 未读${group.unreadCount}/${group.count}"
+            }
+        groupPickerRowRects.forEachIndexed { index, rect ->
+            val packageName = groupPickerPackages.getOrNull(index)
+            if (index >= labels.size) {
+                rect.setEmpty()
+            } else {
+                val selected = packageName == selectedGroup
+                controlPaint.alpha = if (selected) 108 else 48
+                canvas.drawRoundRect(rect, dp(8f), dp(8f), controlPaint)
+                controlPaint.alpha = 255
+                secondaryPaint.textSize = dp(10f)
+                secondaryPaint.color = if (selected) Color.WHITE else Color.LTGRAY
+                val suffix = if (index == 0) "" else ""
+                canvas.drawText(
+                    fitText(labels[index] + suffix, rect.width() - dp(18f), secondaryPaint),
+                    rect.left + dp(9f),
+                    rect.centerY() - (secondaryPaint.ascent() + secondaryPaint.descent()) / 2f,
+                    secondaryPaint
+                )
+                secondaryPaint.color = Color.LTGRAY
+            }
+        }
+        secondaryPaint.textSize = dp(8f)
+        val pageLabel = if (pageCount > 1) "${groupPickerPage + 1}/$pageCount · 上下滑动切换" else "选择应用分组"
+        canvas.drawText(pageLabel, width / 2f - secondaryPaint.measureText(pageLabel) / 2f, dp(211f), secondaryPaint)
     }
 
     private fun drawNotificationMiniCard(canvas: Canvas, rect: RectF, item: NoticeItem, selected: Boolean) {
@@ -1673,6 +1726,7 @@ class IslandView(context: Context) : View(context) {
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
+            groupPickerOpen && groupPickerRowRects.any { it.contains(x, y) } -> TouchTarget.GROUP_PICKER_ROW
             groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() -> TouchTarget.GROUP_FILTER
             appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() -> TouchTarget.OPEN_NOTICE_APP
             currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
@@ -1809,6 +1863,17 @@ class IslandView(context: Context) : View(context) {
                 val dx = event.x - downX
                 val dy = event.y - downY
 
+                if (expanded && groupPickerOpen && abs(dy) > dp(18f) && abs(dy) > abs(dx)) {
+                    val pageCount = (NotificationStore.appGroups().size + 3) / 4
+                    val nextPage = (groupPickerPage + if (dy < 0f) 1 else -1).coerceIn(0, pageCount.coerceAtLeast(1) - 1)
+                    if (nextPage != groupPickerPage) {
+                        groupPickerPage = nextPage
+                        invalidate()
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                    return true
+                }
+
                 // In detail mode, vertical gestures page through long notification bodies
                 // instead of triggering the island's hide-preview gesture.
                 if (expanded && noticeDetailExpanded && noticeDetailRect.contains(downX, downY) &&
@@ -1865,6 +1930,24 @@ class IslandView(context: Context) : View(context) {
 
                 when (target) {
                     TouchTarget.CAPSULE -> performClick()
+                    TouchTarget.GROUP_FILTER -> {
+                        groupPickerOpen = !groupPickerOpen
+                        groupPickerPage = 0
+                        requestLayout()
+                        invalidate()
+                    }
+                    TouchTarget.GROUP_PICKER_ROW -> {
+                        val rowIndex = groupPickerRowRects.indexOfFirst { it.contains(event.x, event.y) }
+                        val packageName = groupPickerPackages.getOrNull(rowIndex)
+                        if (rowIndex >= 0 && rowIndex < groupPickerPackages.size) {
+                            NotificationStore.selectGroup(packageName)
+                            groupPickerOpen = false
+                            groupPickerPage = 0
+                            requestLayout()
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            invalidate()
+                        }
+                    }
                     TouchTarget.MEDIA_PREV -> {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         MediaBridge.skipToPrevious()
