@@ -181,6 +181,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        addFull(button("设置通知自动展开的应用") { showAutoExpandDialog() })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "通话状态权限已开启", Toast.LENGTH_SHORT).show()
@@ -282,6 +283,37 @@ class MainActivity : Activity() {
             .setView(scroll).setNegativeButton("取消", null)
             .setNeutralButton("全选") { _, _ -> ActivityAppAllowlist.saveSelected(this, apps.map { it.packageName }.toSet()); Toast.makeText(this, "已选择列表中的全部应用", Toast.LENGTH_SHORT).show() }
             .setPositiveButton("保存") { _, _ -> ActivityAppAllowlist.saveSelected(this, selected); Toast.makeText(this, "白名单已保存。请在无障碍设置中手动开启服务。", Toast.LENGTH_LONG).show(); updateStatusViews() }.show()
+    }
+
+    private fun showAutoExpandDialog() {
+        val apps = ActivityAppAllowlist.apps
+        val selected = prefs.getStringSet("auto_expand_notification_packages", emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
+        val checks = apps.map { app ->
+            CheckBox(this).apply {
+                text = app.categoryLabel + " · " + app.label
+                isChecked = app.packageName in selected
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
+                }
+            }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            checks.forEach { addView(it) }
+        }
+        val scroll = ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this)
+            .setTitle("自动展开通知")
+            .setMessage("仅当勾选应用发布新通知时自动展开胶囊；不会改变系统通知。")
+            .setView(scroll)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit().putStringSet("auto_expand_notification_packages", selected.toSet()).apply()
+                Toast.makeText(this, "自动展开应用已保存", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun addSeek(root: LinearLayout, key: String, default: Int, min: Int, max: Int) {
