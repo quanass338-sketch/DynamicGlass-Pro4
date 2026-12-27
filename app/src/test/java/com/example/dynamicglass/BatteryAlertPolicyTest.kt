@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BatteryAlertPolicyTest {
-    private fun snapshot(level: Int, charging: Boolean) = BatterySnapshot(
-        levelPercent = level, charging = charging, plugged = if (charging) 1 else 0,
+    private fun snapshot(level: Int, charging: Boolean, status: Int = if (charging) 2 else 3) = BatterySnapshot(
+        levelPercent = level, charging = charging, plugged = if (charging || status == 4) 1 else 0,
         temperatureC = null, voltageV = null, powerW = null,
-        chargeTimeRemainingMs = null, updatedAtMs = 1L
+        chargeTimeRemainingMs = null, updatedAtMs = 1L, status = status
     )
 
     @Test fun lowAlertFiresOnlyWhenCrossingThresholdWhileDischarging() {
@@ -31,11 +31,11 @@ class BatteryAlertPolicyTest {
     @Test fun fullAlertRequiresEnabledChargingTransitionToFull() {
         assertEquals(
             listOf(BatteryAlertPolicy.Alert.FULLY_CHARGED),
-            BatteryAlertPolicy.evaluate(snapshot(99, true), snapshot(100, true), false, true)
+            BatteryAlertPolicy.evaluate(snapshot(99, true), snapshot(100, true, 5), false, true)
         )
         assertEquals(
             emptyList<BatteryAlertPolicy.Alert>(),
-            BatteryAlertPolicy.evaluate(snapshot(100, true), snapshot(100, true), false, true)
+            BatteryAlertPolicy.evaluate(snapshot(100, true, 5), snapshot(100, true, 5), false, true)
         )
     }
 
@@ -44,6 +44,17 @@ class BatteryAlertPolicyTest {
             BatteryAlertPolicy.evaluate(null, snapshot(10, false), true, true))
         assertEquals(emptyList<BatteryAlertPolicy.Alert>(),
             BatteryAlertPolicy.evaluate(snapshot(30, false), snapshot(10, false), false, false))
+    }
+
+    @Test fun protectedChargingDoesNotCountAsFullyCharged() {
+        val protectedState = snapshot(80, false, 3)
+        assertEquals(false, protectedState.fullyCharged)
+        assertEquals(true, protectedState.pluggedIn)
+        assertEquals("充电保护 / 已暂停 · 80%", protectedState.detailLabel())
+        assertEquals(
+            emptyList<BatteryAlertPolicy.Alert>(),
+            BatteryAlertPolicy.evaluate(snapshot(79, false, 3), protectedState, false, true)
+        )
     }
 
     @Test fun thresholdIsClampedToSafeRange() {
