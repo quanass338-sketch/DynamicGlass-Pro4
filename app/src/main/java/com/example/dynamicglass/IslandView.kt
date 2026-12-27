@@ -693,37 +693,60 @@ class IslandView(context: Context) : View(context) {
         if (bitmap.isRecycled) return
         val progress = notificationIconProgress.coerceIn(0f, 1f)
         val centerX = dp(21f)
-        // A short expanding ring marks a newly arrived notification without
-        // adding a permanent dot or starting a background animation loop.
+        val eased = (progress * progress * (3f - 2f * progress)).coerceIn(0f, 1f)
+        val iconOffsetX = if (notificationAnimationKind == NotificationAnimationKind.RIDE) -dp(12f) * (1f - eased) else 0f
+        val iconOffsetY = when (notificationAnimationKind) {
+            NotificationAnimationKind.DELIVERY -> -dp(4f) * sin(progress * Math.PI).toFloat()
+            NotificationAnimationKind.NAVIGATION -> -dp(3f) * (1f - eased)
+            else -> 0f
+        }
+        val scale = when (notificationAnimationKind) {
+            NotificationAnimationKind.DELIVERY -> (0.68f + 0.32f * eased +
+                0.10f * sin(progress * Math.PI * 2.0).toFloat() * (1f - eased)).coerceIn(0.68f, 1.08f)
+            else -> (0.72f + 0.28f * eased).coerceIn(0.72f, 1f)
+        }
+        // Different notification families get distinct, short local-only motion.
         if (progress < 1f) {
             val previousAlpha = notificationRipplePaint.alpha
             val previousStroke = notificationRipplePaint.strokeWidth
-            notificationRipplePaint.alpha = ((1f - progress) * 190f).toInt().coerceIn(0, 190)
             notificationRipplePaint.strokeWidth = dp(1.4f)
-            val radius = dp(8f + 13f * progress)
+            val radius = when (notificationAnimationKind) {
+                NotificationAnimationKind.NAVIGATION -> dp(5f + 15f * eased)
+                NotificationAnimationKind.DELIVERY -> dp(7f + 10f * eased)
+                else -> dp(8f + 13f * eased)
+            }
+            notificationRipplePaint.alpha = ((1f - eased) * 190f).toInt().coerceIn(0, 190)
             canvas.drawCircle(centerX, centerY, radius, notificationRipplePaint)
+            if (notificationAnimationKind == NotificationAnimationKind.MESSAGE) {
+                notificationRipplePaint.alpha = ((1f - eased) * 105f).toInt().coerceIn(0, 105)
+                canvas.drawCircle(centerX, centerY, dp(5f + 10f * eased), notificationRipplePaint)
+            }
             notificationRipplePaint.alpha = previousAlpha
             notificationRipplePaint.strokeWidth = previousStroke
         }
-        val pop = (0.72f + 0.28f * progress).coerceIn(0.72f, 1f)
-        val size = dp(17f) * pop
-        val rect = RectF(centerX - size / 2f, centerY - size / 2f, centerX + size / 2f, centerY + size / 2f)
+        val size = dp(17f) * scale
+        val rect = RectF(centerX + iconOffsetX - size / 2f, centerY + iconOffsetY - size / 2f,
+            centerX + iconOffsetX + size / 2f, centerY + iconOffsetY + size / 2f)
         val previousAlpha = albumArtPaint.alpha
-        albumArtPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
+        albumArtPaint.alpha = (255f * eased).toInt().coerceIn(0, 255)
         canvas.drawBitmap(bitmap, null, rect, albumArtPaint)
         albumArtPaint.alpha = previousAlpha
     }
 
-    /** Animate only when a different notification becomes the collapsed island's primary item. */
+    /** Animate only when the primary notice identity or its resolved type changes. */
     private fun syncNotificationIconAnimation() {
         val notice = NotificationStore.getCurrent()
-        val key = if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION) {
-            notice?.key
-        } else null
-        if (key == lastCollapsedNoticeKey) return
-        lastCollapsedNoticeKey = key
+        val isPrimaryNotice = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION
+        val key = if (isPrimaryNotice) notice?.key else null
+        val kind = if (key != null && notice != null) {
+            NotificationAnimationPolicy.resolve(notice.packageName, notice.notificationCategory)
+        } else NotificationAnimationKind.GENERIC
+        val identity = key?.let { it + "|" + kind.name }
+        if (identity == lastCollapsedNoticeKey) return
+        lastCollapsedNoticeKey = identity
         notificationIconAnimator?.cancel()
         val generation = ++notificationIconGeneration
+        notificationAnimationKind = kind
         if (key == null || !isAttachedToWindow || isPaused) {
             notificationIconProgress = 1f
             notificationIconAnimator = null
@@ -732,8 +755,18 @@ class IslandView(context: Context) : View(context) {
         }
         notificationIconProgress = 0f
         notificationIconAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 420L
-            interpolator = OvershootInterpolator(1.35f)
+            duration = when (kind) {
+                NotificationAnimationKind.MESSAGE -> 460L
+                NotificationAnimationKind.DELIVERY -> 520L
+                NotificationAnimationKind.RIDE -> 360L
+                NotificationAnimationKind.NAVIGATION -> 400L
+                NotificationAnimationKind.GENERIC -> 420L
+            }
+            interpolator = when (kind) {
+                NotificationAnimationKind.DELIVERY -> OvershootInterpolator(1.55f)
+                NotificationAnimationKind.RIDE -> DecelerateInterpolator(1.8f)
+                else -> DecelerateInterpolator()
+            }
             addUpdateListener {
                 if (generation != notificationIconGeneration) return@addUpdateListener
                 notificationIconProgress = (it.animatedValue as Float).coerceIn(0f, 1f)
