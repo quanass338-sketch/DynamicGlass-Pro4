@@ -435,17 +435,23 @@ class IslandView(context: Context) : View(context) {
         // Interpolate both axes so the compact capsule physically morphs into
         // the wider island instead of jumping to its expanded bounds.
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
-        // Give the expanded island enough horizontal room for album metadata and
-        // three media controls while still respecting the physical screen bounds.
         val liveActivityActive = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY
+        val isMediaExpanded = MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
         val configuredMediaWidth = prefs.getInt("media_expanded_width_dp", 248)
         val mediaMaxWidth = (screenWidthDp - 32).coerceIn(220, 290)
-        val expandedWidthDp = if ((MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) || liveActivityActive) configuredMediaWidth.coerceIn(220, mediaMaxWidth).toFloat() else (baseWidthDp + 96).coerceAtMost((screenWidthDp - 48).coerceAtLeast(120)).toFloat()
-        val compactHeightDp = 38f
+        val configuredPopupWidth = prefs.getInt("popup_width_dp", 296)
+            .coerceIn(220, (screenWidthDp - 24).coerceAtLeast(220))
+        val expandedWidthDp = when {
+            isMediaExpanded -> configuredMediaWidth.coerceIn(220, mediaMaxWidth).toFloat()
+            liveActivityActive -> configuredPopupWidth.toFloat()
+            else -> configuredPopupWidth.toFloat()
+        }
+        val compactHeightDp = prefs.getInt("capsule_height_dp", 38).coerceIn(32, 52).toFloat()
         val expandedHeightDp = when {
-            MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant() -> 238f
-            liveActivityActive -> 132f
-            else -> 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+            isMediaExpanded -> prefs.getInt("media_expanded_height_dp", 238).coerceIn(180, 260).toFloat()
+            liveActivityActive -> prefs.getInt("popup_height_dp", 132).coerceIn(110, 220).toFloat()
+            else -> prefs.getInt("popup_height_dp", 132).coerceIn(82, 220).toFloat() +
+                42f * noticeDetailProgress.coerceIn(0f, 1f)
         }
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
@@ -539,7 +545,9 @@ class IslandView(context: Context) : View(context) {
         val pressSave = canvas.save()
         canvas.scale(capsulePressScale, capsulePressScale, width / 2f, height / 2f)
         // Keep one continuous rounded silhouette through the whole morph.
-        val radius = minOf(height / 2f, dp(30f))
+        val configuredRadius = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("popup_radius_dp", 28).coerceIn(8, 40)
+        val radius = minOf(height / 2f, dp(configuredRadius.toFloat()))
         capsuleClipPath.reset()
         capsuleClipPath.addRoundRect(capsuleRect, radius, radius, Path.Direction.CW)
 
