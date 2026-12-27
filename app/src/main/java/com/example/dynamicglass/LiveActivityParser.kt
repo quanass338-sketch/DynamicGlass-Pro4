@@ -15,6 +15,34 @@ object LiveActivityParser {
     private val distancePattern = Regex("\\d+(?:\\.\\d+)?\\s*(?:米|公里|m|km)", RegexOption.IGNORE_CASE)
     private val platePattern = Regex("[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,6}", RegexOption.IGNORE_CASE)
 
+    /**
+     * Accessibility trees contain large amounts of ordinary page text. Only
+     * accept category-specific status signals; app membership alone is not
+     * evidence that a live activity is running.
+     */
+    fun isActionable(category: String, raw: String): Boolean {
+        val value = raw.trim()
+        if (value.isBlank()) return false
+        return when {
+            category.contains("外卖") -> Regex(
+                "骑手|配送中|正在配送|预计.{0,12}(送达|到达)|已送达|商家已接单|等待骑手|取餐中|待取餐|订单已完成",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            category.contains("导航") -> hasNavigationInstruction(value)
+            category.contains("打车") -> Regex(
+                "司机|上车点|行程中|已接单|等待上车|车牌|车牌号|预计.{0,10}到达",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            // Music playback metadata/control is primarily supplied by MediaSession.
+            // Accessibility text is accepted only when it explicitly states playback.
+            category.contains("音乐") -> Regex(
+                "正在播放|播放中|已暂停|暂停播放|正在聆听|now playing|currently playing",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            else -> false
+        }
+    }
+
     fun parse(category: String, raw: String): LiveActivityContent {
         val tokens = raw.split(Regex("[·|\\n\\r]+"))
             .flatMap { part -> part.split(Regex("(?<=[。；])|(?=[。；])")) }
