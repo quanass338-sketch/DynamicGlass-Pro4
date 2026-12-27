@@ -54,7 +54,11 @@ ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
 APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 [ -x "$ZIPALIGN" ] || fail "zipalign is missing or not executable: $ZIPALIGN"
 [ -f "$APKSIGNER" ] || fail "apksigner is missing: $APKSIGNER"
-"$ZIPALIGN" -h >/dev/null 2>&1 || fail "zipalign cannot execute on this ARM64 Termux environment. Replace it with a compatible Termux/Bionic ARM64 build."
+set +e
+"$ZIPALIGN" -h >/dev/null 2>&1
+ZIPALIGN_STATUS=$?
+set -e
+[ "$ZIPALIGN_STATUS" -le 1 ] || fail "zipalign cannot execute on this ARM64 Termux environment (exit $ZIPALIGN_STATUS). Replace it with a compatible Termux/Bionic ARM64 build."
 "$APKSIGNER" version >/dev/null 2>&1 || fail "apksigner cannot run with the current Java runtime."
 
 note "SDK and build configuration"
