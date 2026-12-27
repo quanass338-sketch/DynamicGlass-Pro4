@@ -313,6 +313,7 @@ class NotificationAccessService : NotificationListenerService() {
             actions = actions,
             appIcon = appIcon,
             packageName = sbn.packageName,
+            notificationCategory = notification.category,
             contentIntent = notification.contentIntent
         )
     }
