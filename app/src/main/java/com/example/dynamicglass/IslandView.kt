@@ -21,6 +21,7 @@ import android.os.PowerManager
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.util.Log
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import android.widget.EditText
@@ -1401,6 +1402,7 @@ class IslandView(context: Context) : View(context) {
 
     override fun performClick(): Boolean {
         super.performClick()
+        Log.d("DynamicGlassTouch", "performClick expanded=$expanded size=${width}x$height attached=$isAttachedToWindow")
         if (CallStateStore.state == CallStateStore.State.RINGING ||
             CallStateStore.state == CallStateStore.State.OFFHOOK) {
             // A manual choice during a call must not be overridden by the next
@@ -1630,6 +1632,7 @@ class IslandView(context: Context) : View(context) {
                 downX = event.x
                 downY = event.y
                 pressedTarget = hitTest(event.x, event.y)
+                Log.d("DynamicGlassTouch", "DOWN x=${event.x} y=${event.y} target=$pressedTarget expanded=$expanded size=${width}x$height")
                 invalidate()
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
                     isSeekingMedia = true
@@ -1672,6 +1675,7 @@ class IslandView(context: Context) : View(context) {
                 }
                 val target = pressedTarget
                 pressedTarget = TouchTarget.NONE
+                Log.d("DynamicGlassTouch", "UP x=${event.x} y=${event.y} downTarget=$target upTarget=${hitTest(event.x, event.y)} expanded=$expanded size=${width}x$height")
                 invalidate()
                 val dx = event.x - downX
                 val dy = event.y - downY
