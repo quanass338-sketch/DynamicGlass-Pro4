@@ -285,13 +285,33 @@ class MainActivity : Activity() {
             .setPositiveButton("保存") { _, _ -> ActivityAppAllowlist.saveSelected(this, selected); Toast.makeText(this, "白名单已保存。请在无障碍设置中手动开启服务。", Toast.LENGTH_LONG).show(); updateStatusViews() }.show()
     }
 
+    private fun installedLaunchableApps(): List<ActivityAppEntry> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launcherIntent, 0)
+            .mapNotNull { resolve ->
+                val packageName = resolve.activityInfo?.packageName ?: return@mapNotNull null
+                if (packageName == applicationInfo.packageName) return@mapNotNull null
+                val label = try {
+                    resolve.loadLabel(packageManager).toString().trim()
+                } catch (_: Exception) {
+                    packageName
+                }
+                if (label.isBlank()) return@mapNotNull null
+                ActivityAppEntry(label, packageName, "应用")
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
     private fun showAutoExpandDialog() {
-        val apps = ActivityAppAllowlist.apps
+        // The activity-reader allowlist is intentionally curated, but notification
+        // auto-expand should work with any installed app that has a launcher entry.
+        val apps = installedLaunchableApps()
         val selected = prefs.getStringSet("auto_expand_notification_packages", emptySet())
             ?.toMutableSet() ?: mutableSetOf()
         val checks = apps.map { app ->
             CheckBox(this).apply {
-                text = app.categoryLabel + " · " + app.label
+                text = app.label
                 isChecked = app.packageName in selected
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
@@ -305,8 +325,8 @@ class MainActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { addView(container) }
         AlertDialog.Builder(this)
-            .setTitle("自动展开通知")
-            .setMessage("仅当勾选应用发布新通知时自动展开胶囊；不会改变系统通知。")
+            .setTitle("自动展开通知应用（" + apps.size + "）")
+            .setMessage("列出设备上有桌面启动入口的已安装应用。勾选后，该应用发布新通知时自动展开胶囊；不会改变系统通知。")
             .setView(scroll)
             .setNegativeButton("取消", null)
             .setPositiveButton("保存") { _, _ ->
