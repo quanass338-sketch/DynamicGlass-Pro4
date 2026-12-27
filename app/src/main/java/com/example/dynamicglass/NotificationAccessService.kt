@@ -231,7 +231,9 @@ class NotificationAccessService : NotificationListenerService() {
             )
         }.take(2)
         val appIcon = try {
-            notification.smallIcon?.loadDrawable(this)?.let { drawable ->
+            val appDrawable = try { packageManager.getApplicationIcon(sbn.packageName) }
+                catch (_: Exception) { notification.smallIcon?.loadDrawable(this) }
+            appDrawable?.let { drawable ->
                 val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
                 val iconCanvas = Canvas(bitmap)
                 drawable.setBounds(0, 0, 48, 48)
