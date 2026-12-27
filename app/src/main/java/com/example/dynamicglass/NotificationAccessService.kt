@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -23,6 +25,11 @@ class NotificationAccessService : NotificationListenerService() {
     // Revision gate prevents an active-notification snapshot from overwriting live events.
     private val notificationSnapshotGate = NotificationSnapshotGate()
     private val mediaRefreshGate = MediaRefreshGate()
+    private val mediaSessionHandler = Handler(Looper.getMainLooper())
+    private val activeSessionsListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { refreshMediaController() }
+    private var registeredMediaSessionManager: MediaSessionManager? = null
+    private var mediaSessionListenerRegistered = false
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -31,6 +38,7 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = true
             NotificationStore.isPermissionGranted = true
         }
+        registerMediaSessionListener()
         refreshMediaController()
         syncActiveNotifications()
     }
@@ -39,6 +47,7 @@ class NotificationAccessService : NotificationListenerService() {
         synchronized(lifecycleLock) {
             lifecycleGeneration++
             listenerConnected = false
+            unregisterMediaSessionListenerLocked()
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
             MediaBridge.setMatchingSourceNotification(false)
@@ -81,12 +90,51 @@ class NotificationAccessService : NotificationListenerService() {
         synchronized(lifecycleLock) {
             lifecycleGeneration++
             listenerConnected = false
+            unregisterMediaSessionListenerLocked()
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
             MediaBridge.setMatchingSourceNotification(false)
             MediaBridge.attach(null)
         }
         super.onDestroy()
+    }
+
+    /**
+     * Media sessions can become active or switch players without a new notification
+     * being posted. Observe session-list changes so the island and lock-screen
+     * fallback controls follow the active player immediately.
+     */
+    private fun registerMediaSessionListener() {
+        val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+            ?: return
+        synchronized(lifecycleLock) {
+            if (!listenerConnected || mediaSessionListenerRegistered) return
+            try {
+                sessions.addOnActiveSessionsChangedListener(
+                    activeSessionsListener,
+                    ComponentName(this, NotificationAccessService::class.java),
+                    mediaSessionHandler
+                )
+                registeredMediaSessionManager = sessions
+                mediaSessionListenerRegistered = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to observe active media-session changes", e)
+            }
+        }
+    }
+
+    /** Must be called while holding lifecycleLock. */
+    private fun unregisterMediaSessionListenerLocked() {
+        val sessions = registeredMediaSessionManager
+        registeredMediaSessionManager = null
+        mediaSessionListenerRegistered = false
+        if (sessions != null) {
+            try {
+                sessions.removeOnActiveSessionsChangedListener(activeSessionsListener)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to unregister media-session listener", e)
+            }
+        }
     }
 
     private fun refreshMediaController() {
