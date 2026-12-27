@@ -114,4 +114,9 @@ class LiveActivityParserTest {
         assertFalse(LiveActivityParser.isTerminal("导航", "前方 300 米左转"))
     }
 
+    @Test fun combinedRideNavigationReleasesAfterTripCompletion() {
+        assertTrue(LiveActivityParser.isActionable("打车 / 导航", "行程结束 · 已支付"))
+        assertTrue(LiveActivityParser.isTerminal("打车 / 导航", "行程结束 · 已支付"))
+    }
+
 }
