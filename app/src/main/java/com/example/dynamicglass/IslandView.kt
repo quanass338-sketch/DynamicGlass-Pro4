@@ -185,6 +185,7 @@ class IslandView(context: Context) : View(context) {
     private var notificationIconProgress = 1f
     private var notificationIconAnimator: ValueAnimator? = null
     private var notificationIconGeneration = 0L
+    private var notificationAnimationKind = NotificationAnimationKind.GENERIC
     private val notificationRipplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.STROKE
