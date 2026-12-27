@@ -127,6 +127,31 @@ class NotificationStoreTest {
 
 
     @Test
+    fun groupCyclingUsesDisplayedPriorityOrderAndDirectSelectionWorks() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-new", timestamp = 900L, priority = 0, packageName = "chat"),
+                notice("mail-urgent", timestamp = 500L, priority = 2, packageName = "mail")
+            )
+        )
+
+        assertEquals("mail", NotificationStore.appGroups().first().packageName)
+        NotificationStore.cycleGroupFilter()
+        assertEquals("mail", NotificationStore.selectedGroup())
+        assertEquals("mail-urgent", NotificationStore.getCurrent()?.key)
+
+        assertTrue(NotificationStore.selectGroup("chat"))
+        assertEquals("chat", NotificationStore.selectedGroup())
+        assertEquals("chat-new", NotificationStore.getCurrent()?.key)
+        assertFalse(NotificationStore.selectGroup("missing"))
+        assertEquals("chat", NotificationStore.selectedGroup())
+
+        assertTrue(NotificationStore.selectGroup(null))
+        assertNull(NotificationStore.selectedGroup())
+        assertEquals("mail-urgent", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
     fun appGroupsTrackUnreadCountsAndOpeningDetailsMarksNoticeRead() {
         NotificationStore.replaceAll(
             listOf(

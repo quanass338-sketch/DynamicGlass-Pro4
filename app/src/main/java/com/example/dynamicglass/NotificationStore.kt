@@ -247,7 +247,9 @@ object NotificationStore {
     fun getAll(): List<NoticeItem> = synchronized(lock) { items.toList() }
     fun getCount(): Int = synchronized(lock) { visibleItemsLocked().size }
 
-    fun appGroups(): List<NoticeAppGroup> = synchronized(lock) {
+    fun appGroups(): List<NoticeAppGroup> = synchronized(lock) { appGroupsLocked() }
+
+    private fun appGroupsLocked(): List<NoticeAppGroup> =
         items.groupBy { groupKey(it) }
             .values
             .sortedWith(
@@ -265,7 +267,6 @@ object NotificationStore {
                     group.count { it.key !in readKeys }
                 )
             }
-    }
 
     fun selectedGroup(): String? = synchronized(lock) { selectedGroupPackage }
 
@@ -281,10 +282,10 @@ object NotificationStore {
 
     fun unreadCount(): Int = synchronized(lock) { items.count { it.key !in readKeys } }
 
-    /** Cycles between all notifications and each app group, preserving local queue order. */
+    /** Cycles in the same priority order used by the visible app-group list. */
     fun cycleGroupFilter() {
         val changed = synchronized(lock) {
-            val groups = items.groupBy { groupKey(it) }.keys.toList()
+            val groups = appGroupsLocked().map { it.packageName }
             if (groups.isEmpty()) return@synchronized false
             val current = selectedGroupPackage
             val next = if (current == null) groups.first()
@@ -293,16 +294,30 @@ object NotificationStore {
                     if (index < 0 || index == groups.lastIndex) null else groups[index + 1]
                 }
             if (next == current) return@synchronized false
-            selectedGroupPackage = next
-            if (next != null) {
-                currentIndex = items.indexOfFirst { groupKey(it) == next }.coerceAtLeast(0)
-            } else {
-                currentIndex = 0
-            }
-            normalizeSelectionLocked()
-            true
+            selectGroupLocked(next)
         }
         if (changed) notifyListeners()
+    }
+
+    /** Selects one app group directly; null restores the combined all-apps queue. */
+    fun selectGroup(packageName: String?): Boolean {
+        val changed = synchronized(lock) {
+            if (packageName != null && appGroupsLocked().none { it.packageName == packageName }) {
+                return@synchronized false
+            }
+            if (selectedGroupPackage == packageName) return@synchronized false
+            selectGroupLocked(packageName)
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    private fun selectGroupLocked(packageName: String?): Boolean {
+        selectedGroupPackage = packageName
+        currentIndex = if (packageName == null) 0
+            else items.indexOfFirst { groupKey(it) == packageName }.coerceAtLeast(0)
+        normalizeSelectionLocked()
+        return true
     }
 
     fun currentAppGroupPosition(): Pair<Int, Int> = synchronized(lock) {
