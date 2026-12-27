@@ -117,6 +117,7 @@ class IslandView(context: Context) : View(context) {
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
     private val currentNoticeCardRect = RectF()
+    private val groupFilterRect = RectF()
     private val nextNoticeCardRect = RectF()
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
@@ -150,7 +151,7 @@ class IslandView(context: Context) : View(context) {
     private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
-        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, CURRENT_NOTICE_CARD, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, OPEN_NOTICE_APP, GROUP_FILTER, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, CURRENT_NOTICE_CARD, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -524,7 +525,8 @@ class IslandView(context: Context) : View(context) {
         appIconRect.set(dp(14f), iconTop, dp(28f), iconTop + dp(14f))
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
-        appLaunchRect.set(dp(8f), dp(50f), detailTextRight, dp(70f))
+        appLaunchRect.set(appIconRect)
+        groupFilterRect.set(dp(32f), dp(50f), detailTextRight, dp(70f))
         noticeDetailRect.set(dp(34f), dp(72f), detailTextRight, dp(124f))
         val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
         if (mediaShowcase) {
@@ -1235,11 +1237,17 @@ class IslandView(context: Context) : View(context) {
         } else {
             val detailProgress = if (notice != null && TimerStore.state == TimerStore.State.IDLE) noticeDetailProgress.coerceIn(0f, 1f) else 0f
             val groupPosition = queue.groupPosition to queue.groupSize
+            val groups = NotificationStore.appGroups()
+            val selectedGroup = NotificationStore.selectedGroup()
+            val groupLabel = if (selectedGroup == null) "全部应用 · ${groups.size}组" else {
+                val group = groups.firstOrNull { it.packageName == selectedGroup }
+                "${group?.appName ?: "应用"} · ${group?.count ?: 0}条 · 点按切换"
+            }
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
                     ?: if (NotificationStore.isPermissionGranted) "暂无通知" else "请开启通知读取权限"
             } else {
-                "${truncate(notice.appName, 7)} ${groupPosition.first}/${groupPosition.second} · ${truncate(notice.title.ifBlank { notice.text }, 20)}"
+                "${truncate(groupLabel, 28)}"
             }
             secondaryPaint.textSize = dp(10f)
             if (notice != null) {
@@ -1663,6 +1671,7 @@ class IslandView(context: Context) : View(context) {
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
+            groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() -> TouchTarget.GROUP_FILTER
             appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() -> TouchTarget.OPEN_NOTICE_APP
             currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
                 !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.CURRENT_NOTICE_CARD
@@ -1876,6 +1885,11 @@ class IslandView(context: Context) : View(context) {
                         }
                     }
                     TouchTarget.OPEN_NOTICE_APP -> openCurrentNoticeApp()
+                    TouchTarget.GROUP_FILTER -> {
+                        NotificationStore.cycleGroupFilter()
+                        exitNoticeDetail()
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
                     TouchTarget.NOTICE_DETAIL -> {
                         if (noticeDetailExpanded) {
                             exitNoticeDetail()

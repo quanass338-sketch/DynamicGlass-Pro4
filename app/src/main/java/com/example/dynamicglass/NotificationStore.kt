@@ -57,11 +57,18 @@ data class NoticePageSnapshot(
     val selectedIndex: Int
 )
 
+data class NoticeAppGroup(
+    val packageName: String,
+    val appName: String,
+    val count: Int
+)
+
 object NotificationStore {
     private const val MAX_NOTICES = 15
     private val lock = Any()
     private val items = mutableListOf<NoticeItem>()
     private var recentlyDismissed: NoticeItem? = null
+    private var selectedGroupPackage: String? = null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -197,6 +204,7 @@ object NotificationStore {
 
             items.clear()
             recentlyDismissed = null
+            selectedGroupPackage = null
             currentIndex = 0
 
             hadState
@@ -205,7 +213,48 @@ object NotificationStore {
     }
 
     fun getAll(): List<NoticeItem> = synchronized(lock) { items.toList() }
-    fun getCount(): Int = synchronized(lock) { items.size }
+    fun getCount(): Int = synchronized(lock) { visibleItemsLocked().size }
+
+    fun appGroups(): List<NoticeAppGroup> = synchronized(lock) {
+        items.groupBy { groupKey(it) }
+            .values
+            .sortedWith(
+                compareByDescending<List<NoticeItem>> { group -> group.maxOfOrNull { it.queuePriority() } ?: 0 }
+                    .thenByDescending { group -> group.maxOfOrNull { it.timestamp } ?: 0L }
+            )
+            .map { group ->
+                val representative = group.maxWithOrNull(
+                    compareBy<NoticeItem> { it.queuePriority() }.thenBy { it.timestamp }
+                ) ?: group.first()
+                NoticeAppGroup(groupKey(representative), representative.appName, group.size)
+            }
+    }
+
+    fun selectedGroup(): String? = synchronized(lock) { selectedGroupPackage }
+
+    /** Cycles between all notifications and each app group, preserving local queue order. */
+    fun cycleGroupFilter() {
+        val changed = synchronized(lock) {
+            val groups = items.groupBy { groupKey(it) }.keys.toList()
+            if (groups.isEmpty()) return@synchronized false
+            val current = selectedGroupPackage
+            val next = if (current == null) groups.first()
+                else {
+                    val index = groups.indexOf(current)
+                    if (index < 0 || index == groups.lastIndex) null else groups[index + 1]
+                }
+            if (next == current) return@synchronized false
+            selectedGroupPackage = next
+            if (next != null) {
+                currentIndex = items.indexOfFirst { groupKey(it) == next }.coerceAtLeast(0)
+            } else {
+                currentIndex = 0
+            }
+            clampIndexLocked()
+            true
+        }
+        if (changed) notifyListeners()
+    }
 
     fun currentAppGroupPosition(): Pair<Int, Int> = synchronized(lock) {
         val current = items.getOrNull(currentIndex) ?: return@synchronized 0 to 0
@@ -215,56 +264,66 @@ object NotificationStore {
     }
 
     fun getCurrent(): NoticeItem? = synchronized(lock) {
-        if (items.isEmpty()) return null
-        clampIndexLocked()
-        items.getOrNull(currentIndex)
+        val visible = visibleItemsLocked()
+        if (visible.isEmpty()) return null
+        visible.getOrNull(visibleCurrentIndexLocked(visible))
     }
 
-    /** Returns the next carousel card using the same queue order as next(). */
+    /** Returns the next carousel card using the active all-apps or app-group view. */
     fun getNext(): NoticeItem? = synchronized(lock) {
-        if (items.size < 2) return null
-        items.getOrNull((currentIndex + 1) % items.size)
+        val visible = visibleItemsLocked()
+        if (visible.size < 2) return null
+        visible.getOrNull((visibleCurrentIndexLocked(visible) + 1) % visible.size)
     }
 
     /** Returns the two cards belonging to the current page. */
     fun pageSnapshot(): NoticePageSnapshot = synchronized(lock) {
-        clampIndexLocked()
-        if (items.isEmpty()) return@synchronized NoticePageSnapshot(null, null, 0, 0, 0)
-        val pageCount = (items.size + 1) / 2
-        val pageIndex = (currentIndex / 2).coerceIn(0, pageCount - 1)
+        val visible = visibleItemsLocked()
+        if (visible.isEmpty()) return@synchronized NoticePageSnapshot(null, null, 0, 0, 0)
+        val selected = visibleCurrentIndexLocked(visible)
+        val pageCount = (visible.size + 1) / 2
+        val pageIndex = (selected / 2).coerceIn(0, pageCount - 1)
         val firstIndex = pageIndex * 2
-        NoticePageSnapshot(items.getOrNull(firstIndex), items.getOrNull(firstIndex + 1), pageIndex, pageCount, currentIndex)
+        NoticePageSnapshot(visible.getOrNull(firstIndex), visible.getOrNull(firstIndex + 1), pageIndex, pageCount, selected)
     }
 
-    /** Changes the selected card without leaving the current page. */
+    /** Changes the selected card without leaving the current filtered page. */
     fun selectPageItem(second: Boolean): Pair<NoticeItem?, NoticeItem?> = synchronized(lock) {
-        clampIndexLocked()
-        val outgoing = items.getOrNull(currentIndex)
-        if (items.isNotEmpty()) {
-            val pageStart = (currentIndex / 2) * 2
+        val visible = visibleItemsLocked()
+        val selected = visibleCurrentIndexLocked(visible)
+        val outgoing = visible.getOrNull(selected)
+        if (visible.isNotEmpty()) {
+            val pageStart = (selected / 2) * 2
             val target = pageStart + if (second) 1 else 0
-            if (target in items.indices) currentIndex = target
+            visible.getOrNull(target)?.let { targetItem ->
+                currentIndex = items.indexOfFirst { it.key == targetItem.key }.coerceAtLeast(0)
+            }
         }
-        outgoing to items.getOrNull(currentIndex)
+        outgoing to visibleItemsLocked().getOrNull(visibleCurrentIndexLocked(visibleItemsLocked()))
     }
 
-    /** Advances by one two-card page and wraps across the queue. */
+    /** Advances by one two-card page and wraps within the active app group. */
     fun movePage(forward: Boolean): Pair<NoticeItem?, NoticeItem?> = synchronized(lock) {
-        clampIndexLocked()
-        val outgoing = items.getOrNull(currentIndex)
-        if (items.size > 1) {
-            val pageCount = (items.size + 1) / 2
-            val currentPage = currentIndex / 2
+        val visible = visibleItemsLocked()
+        val selected = visibleCurrentIndexLocked(visible)
+        val outgoing = visible.getOrNull(selected)
+        if (visible.size > 1) {
+            val pageCount = (visible.size + 1) / 2
+            val currentPage = selected / 2
             val targetPage = if (forward) (currentPage + 1) % pageCount else if (currentPage == 0) pageCount - 1 else currentPage - 1
-            currentIndex = (targetPage * 2).coerceAtMost(items.lastIndex)
+            val targetItem = visible[(targetPage * 2).coerceAtMost(visible.lastIndex)]
+            currentIndex = items.indexOfFirst { it.key == targetItem.key }.coerceAtLeast(0)
         }
-        outgoing to items.getOrNull(currentIndex)
+        val updated = visibleItemsLocked()
+        outgoing to updated.getOrNull(visibleCurrentIndexLocked(updated))
     }
 
     fun next() {
         val changed = synchronized(lock) {
-            if (items.size > 1) {
-                currentIndex = (currentIndex + 1) % items.size
+            val visible = visibleItemsLocked()
+            if (visible.size > 1) {
+                val target = visible[(visibleCurrentIndexLocked(visible) + 1) % visible.size]
+                currentIndex = items.indexOfFirst { it.key == target.key }.coerceAtLeast(0)
                 true
             } else false
         }
@@ -273,8 +332,11 @@ object NotificationStore {
 
     fun prev() {
         val changed = synchronized(lock) {
-            if (items.size > 1) {
-                currentIndex = if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
+            val visible = visibleItemsLocked()
+            if (visible.size > 1) {
+                val selected = visibleCurrentIndexLocked(visible)
+                val target = visible[if (selected == 0) visible.lastIndex else selected - 1]
+                currentIndex = items.indexOfFirst { it.key == target.key }.coerceAtLeast(0)
                 true
             } else false
         }
@@ -288,15 +350,14 @@ object NotificationStore {
      */
     fun moveSelection(forward: Boolean): Pair<NoticeItem?, NoticeItem?> {
         val result = synchronized(lock) {
-            val outgoing = items.getOrNull(currentIndex)
-            if (items.size > 1) {
-                currentIndex = if (forward) {
-                    (currentIndex + 1) % items.size
-                } else {
-                    if (currentIndex - 1 < 0) items.lastIndex else currentIndex - 1
-                }
+            val visible = visibleItemsLocked()
+            val selected = visibleCurrentIndexLocked(visible)
+            val outgoing = visible.getOrNull(selected)
+            if (visible.size > 1) {
+                val target = visible[if (forward) (selected + 1) % visible.size else if (selected == 0) visible.lastIndex else selected - 1]
+                currentIndex = items.indexOfFirst { it.key == target.key }.coerceAtLeast(0)
             }
-            outgoing to items.getOrNull(currentIndex)
+            outgoing to visibleItemsLocked().getOrNull(visibleCurrentIndexLocked(visibleItemsLocked()))
         }
         if (result.first?.key != result.second?.key) notifyListeners()
         return result
@@ -304,14 +365,15 @@ object NotificationStore {
 
     /** Returns all queue fields used by one rendered notification row from one state. */
     fun queueSnapshot(): NoticeQueueSnapshot = synchronized(lock) {
-        clampIndexLocked()
-        val current = items.getOrNull(currentIndex)
+        val visible = visibleItemsLocked()
+        val selected = visibleCurrentIndexLocked(visible)
+        val current = visible.getOrNull(selected)
         if (current == null) {
             NoticeQueueSnapshot(null, 0, 0, 0, 0)
         } else {
-            val group = items.filter { groupKey(it) == groupKey(current) }
+            val group = visible.filter { groupKey(it) == groupKey(current) }
             val position = group.indexOfFirst { it.key == current.key } + 1
-            NoticeQueueSnapshot(current, currentIndex, items.size, position.coerceAtLeast(1), group.size)
+            NoticeQueueSnapshot(current, selected, visible.size, position.coerceAtLeast(1), group.size)
         }
     }
 
@@ -325,12 +387,22 @@ object NotificationStore {
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)
+            if (selectedGroupPackage != null && items.none { groupKey(it) == selectedGroupPackage }) selectedGroupPackage = null
             sortGroupedLocked()
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             clampIndexLocked()
         }
         notifyListeners()
+    }
+
+    private fun visibleItemsLocked(): List<NoticeItem> =
+        selectedGroupPackage?.let { selected -> items.filter { groupKey(it) == selected } } ?: items
+
+    private fun visibleCurrentIndexLocked(visible: List<NoticeItem>): Int {
+        if (visible.isEmpty()) return 0
+        val selectedKey = items.getOrNull(currentIndex)?.key
+        return visible.indexOfFirst { it.key == selectedKey }.takeIf { it >= 0 } ?: 0
     }
 
     private fun groupKey(item: NoticeItem): String =

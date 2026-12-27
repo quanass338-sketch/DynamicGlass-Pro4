@@ -70,6 +70,64 @@ class NotificationStoreTest {
         assertEquals("call", NotificationStore.getAll().first().key)
     }
 
+
+    @Test
+    fun appGroupsCountNoticesAndCycleBetweenAllAndPerAppViews() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 500L, packageName = "chat"),
+                notice("mail-1", timestamp = 400L, packageName = "mail"),
+                notice("chat-2", timestamp = 300L, packageName = "chat"),
+                notice("mail-2", timestamp = 200L, packageName = "mail"),
+                notice("mail-3", timestamp = 100L, packageName = "mail")
+            )
+        )
+
+        val groups = NotificationStore.appGroups()
+        assertEquals(2, groups.size)
+        assertEquals(3, groups.first { it.packageName == "mail" }.count)
+        assertEquals(2, groups.first { it.packageName == "chat" }.count)
+        assertEquals(5, NotificationStore.getCount())
+
+        NotificationStore.cycleGroupFilter()
+        assertEquals("chat", NotificationStore.selectedGroup())
+        assertEquals(2, NotificationStore.getCount())
+        assertTrue(NotificationStore.getAll().size == 5)
+        assertTrue(NotificationStore.getCurrent()?.packageName == "chat")
+        assertEquals(1, NotificationStore.pageSnapshot().pageCount)
+
+        NotificationStore.cycleGroupFilter()
+        assertEquals("mail", NotificationStore.selectedGroup())
+        assertEquals(3, NotificationStore.getCount())
+        assertEquals(2, NotificationStore.pageSnapshot().pageCount)
+
+        NotificationStore.cycleGroupFilter()
+        assertNull(NotificationStore.selectedGroup())
+        assertEquals(5, NotificationStore.getCount())
+    }
+
+    @Test
+    fun appGroupPagingNeverLeaksNotificationsFromAnotherPackage() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("a1", timestamp = 500L, packageName = "a"),
+                notice("b1", timestamp = 400L, packageName = "b"),
+                notice("a2", timestamp = 300L, packageName = "a"),
+                notice("a3", timestamp = 200L, packageName = "a")
+            )
+        )
+        NotificationStore.cycleGroupFilter()
+        assertEquals("a", NotificationStore.selectedGroup())
+        var page = NotificationStore.pageSnapshot()
+        assertEquals("a1", page.first?.key)
+        assertEquals("a2", page.second?.key)
+        NotificationStore.movePage(true)
+        page = NotificationStore.pageSnapshot()
+        assertEquals("a3", page.first?.key)
+        assertNull(page.second)
+        assertEquals("a", NotificationStore.getCurrent()?.packageName)
+    }
+
     @Test
     fun addOrUpdate_enforcesQueueLimit() {
         NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
