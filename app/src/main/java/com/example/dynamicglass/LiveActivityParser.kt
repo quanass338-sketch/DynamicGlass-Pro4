@@ -43,6 +43,27 @@ object LiveActivityParser {
         }
     }
 
+    /** A terminal signal is shown briefly, then the island releases the slot. */
+    fun isTerminal(category: String, raw: String): Boolean {
+        val value = raw.trim()
+        if (value.isBlank()) return false
+        return when {
+            category.contains("外卖") -> Regex(
+                "已送达|订单已完成|订单已取消|已取消|退款成功|订单关闭",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            category.contains("导航") -> Regex(
+                "到达目的地|已到达目的地|导航结束|行程结束",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            category.contains("打车") -> Regex(
+                "行程结束|订单已结束|订单已完成|已取消|行程已取消|已到达目的地|已支付",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
+            else -> false
+        }
+    }
+
     fun parse(category: String, raw: String): LiveActivityContent {
         val tokens = raw.split(Regex("[·|\\n\\r]+"))
             .flatMap { part -> part.split(Regex("(?<=[。；])|(?=[。；])")) }
