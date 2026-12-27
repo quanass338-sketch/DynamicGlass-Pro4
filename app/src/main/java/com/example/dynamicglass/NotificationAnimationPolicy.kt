@@ -15,6 +15,10 @@ enum class NotificationAnimationKind {
 object NotificationAnimationPolicy {
     fun resolve(packageName: String, category: String?): NotificationAnimationKind {
         when (packageName) {
+            "com.tencent.mm",
+            "com.tencent.mobileqq",
+            "com.android.mms",
+            "com.google.android.apps.messaging" -> return NotificationAnimationKind.MESSAGE
             "com.sankuai.meituan", "com.taobao.taobao" -> return NotificationAnimationKind.DELIVERY
             "com.sdu.didi.psnger" -> return NotificationAnimationKind.RIDE
             "com.autonavi.minimap",
