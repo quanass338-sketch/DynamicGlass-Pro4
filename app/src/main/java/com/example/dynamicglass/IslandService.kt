@@ -239,7 +239,10 @@ class IslandService : Service() {
         // Keep the island below the status-bar content. Aligning the capsule
         // directly over the camera cutout causes it to collide with clock and
         // system indicators on compact Samsung status bars.
-        val targetY = if (bottom) dp(28) else resolveTopSafeOffset(view)
+        // Prefer the physical camera cutout as the top anchor on devices that have one.
+        // Fall back to the status-bar-safe position on displays without a cutout.
+        val targetY = if (bottom) dp(28) else
+            (resolveTopCutoutOffset(view) ?: resolveTopSafeOffset(view))
         if (params.gravity != targetGravity || params.y != targetY) {
             params.gravity = targetGravity
             params.y = targetY
@@ -277,9 +280,9 @@ class IslandService : Service() {
      * Prefer the latest insets delivered to this overlay; those are refreshed when
      * the foldable changes display mode. Use WindowMetrics only before first insets.
      */
-    private fun resolveTopCutoutOffset(view: View): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0
-        val wm = windowManager ?: return 0
+    private fun resolveTopCutoutOffset(view: View): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        val wm = windowManager ?: return null
         val cutout = if (hasReceivedWindowInsets) {
             latestDisplayCutout
         } else try {
@@ -291,13 +294,12 @@ class IslandService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Could not read display cutout bounds", e)
             null
-        } ?: return 0
-        if (cutout == null) return 0
+        } ?: return null
         val screenCenterX = resources.displayMetrics.widthPixels / 2
         val cameraBounds = cutout.boundingRects
             .filter { !it.isEmpty }
             .minByOrNull { kotlin.math.abs(it.centerX() - screenCenterX) }
-            ?: return 0
+            ?: return null
         val compactCapsuleHeight = dp(38)
         return (cameraBounds.centerY() - compactCapsuleHeight / 2).coerceAtLeast(0)
     }
@@ -521,7 +523,10 @@ class IslandService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
