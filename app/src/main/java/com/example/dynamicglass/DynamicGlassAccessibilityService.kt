@@ -34,6 +34,14 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: return
+
+        // A click reported by another app means the user tapped outside the
+        // expanded island. Collapse locally without dismissing any notification.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            packageName != this.packageName) {
+            AccessibilityIslandWindow.view?.collapseForOutsideTap()
+        }
+
         if (!ActivityAppAllowlist.isAllowed(this, packageName)) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
