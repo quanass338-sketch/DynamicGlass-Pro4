@@ -180,10 +180,14 @@ object LiveActivityStore {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     @Volatile private var current: Snapshot? = null
+    @Volatile private var terminalExpiresAt: Long? = null
+    private const val TERMINAL_HOLD_MS = 3_500L
     private val expiryRunnable = object : Runnable {
         override fun run() {
             val value = current ?: return
-            val remaining = MAX_AGE_MS - (System.currentTimeMillis() - value.updatedAt)
+            val now = System.currentTimeMillis()
+            val expiresAt = terminalExpiresAt ?: (value.updatedAt + MAX_AGE_MS)
+            val remaining = expiresAt - now
             if (remaining <= 0L) {
                 current = null
                 notifyListeners()
@@ -209,9 +213,12 @@ object LiveActivityStore {
         val previous = current
         if (previous?.packageName == packageName && previous.text == normalized &&
             System.currentTimeMillis() - previous.updatedAt < 1_000L) return
-        current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        current = Snapshot(packageName, category, normalized, content.headline, content.detail, content.status, now)
+        terminalExpiresAt = if (LiveActivityParser.isTerminal(category, normalized)) now + TERMINAL_HOLD_MS else null
         mainHandler.removeCallbacks(expiryRunnable)
-        mainHandler.postDelayed(expiryRunnable, MAX_AGE_MS + 25L)
+        val lifetime = (terminalExpiresAt ?: (now + MAX_AGE_MS)) - now
+        mainHandler.postDelayed(expiryRunnable, lifetime + 25L)
         notifyListeners()
     }
 
@@ -219,6 +226,7 @@ object LiveActivityStore {
         mainHandler.removeCallbacks(expiryRunnable)
         if (current == null) return
         current = null
+        terminalExpiresAt = null
         notifyListeners()
     }
 
