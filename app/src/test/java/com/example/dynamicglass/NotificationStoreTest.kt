@@ -49,6 +49,15 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun addOrUpdate_returnsTrueOnlyForFirstOccurrenceOfNotificationKey() {
+        assertTrue(NotificationStore.addOrUpdate(notice("ongoing", title = "Started", timestamp = 100L)))
+        assertFalse(NotificationStore.addOrUpdate(notice("ongoing", title = "Progress 50%", timestamp = 200L)))
+        assertFalse(NotificationStore.addOrUpdate(notice("ongoing", title = "Progress 80%", timestamp = 300L)))
+        assertTrue(NotificationStore.addOrUpdate(notice("new-message", timestamp = 400L)))
+        assertEquals(2, NotificationStore.getCount())
+    }
+
+    @Test
     fun addOrUpdate_replacesSameKeyAndKeepsSelectedNotification() {
         val first = notice("first", timestamp = 300L)
         val selected = notice("selected", timestamp = 200L)

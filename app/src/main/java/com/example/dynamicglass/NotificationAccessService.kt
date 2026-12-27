@@ -66,19 +66,25 @@ class NotificationAccessService : NotificationListenerService() {
         }
         val item = processNotification(sbn)
         if (item != null) {
-            var accepted = false
+            var acceptedAsNew = false
             synchronized(lifecycleLock) {
                 if (listenerConnected && lifecycleGeneration == requestGeneration) {
-                    NotificationStore.addOrUpdate(item)
-                    accepted = true
+                    acceptedAsNew = NotificationStore.addOrUpdate(item)
                 }
             }
-            if (accepted) {
+            // Only a genuinely new notification from a selected app may trigger
+            // auto-expand. Progress/text updates to an existing key must not
+            // repeatedly reopen a popup the user has already collapsed.
+            if (acceptedAsNew) {
                 val autoExpandPackages = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
                     .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
                 if (item.packageName in autoExpandPackages) {
                     mainHandler.post {
-                        AccessibilityIslandWindow.view?.expandForSelectedNotification()
+                        val current = NotificationStore.getCurrent()
+                        if (current?.key == item.key &&
+                            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION) {
+                            AccessibilityIslandWindow.view?.expandForSelectedNotification()
+                        }
                     }
                 }
             }

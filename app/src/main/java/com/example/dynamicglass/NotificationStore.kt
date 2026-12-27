@@ -139,9 +139,15 @@ object NotificationStore {
         return item.copy(key = safeKey, appName = safeApp, title = safeTitle, text = safeText, otpCode = OtpDetector.extract("$safeTitle $safeText"), actions = item.actions.take(2))
     }
 
-    fun addOrUpdate(item: NoticeItem) {
-        val sanitized = sanitize(item) ?: return
-        synchronized(lock) {
+    /**
+     * Inserts or refreshes a notification. Returns true only when this key was
+     * not already present, allowing callers to distinguish a new post from
+     * ongoing progress/text updates to the same system notification.
+     */
+    fun addOrUpdate(item: NoticeItem): Boolean {
+        val sanitized = sanitize(item) ?: return false
+        val isNew = synchronized(lock) {
+            val existed = items.any { it.key == sanitized.key }
             val selectedKey = items.getOrNull(currentIndex)?.key
 
             // A newly posted update makes an older undo snapshot for this key stale.
@@ -156,8 +162,10 @@ object NotificationStore {
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             normalizeSelectionLocked()
+            !existed
         }
         notifyListeners()
+        return isNew
     }
 
     /** Hides a notice from the island only; the system notification remains untouched. */
