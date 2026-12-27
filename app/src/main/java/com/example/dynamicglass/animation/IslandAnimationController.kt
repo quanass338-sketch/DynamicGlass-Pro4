@@ -18,12 +18,12 @@ class IslandAnimationController(
     private val host: View
 ) {
     private val callPulse: AnimatedVectorDrawable? by lazy {
-        (context.getDrawable(R.drawable.dg_avd_call_pulse) as? AnimatedVectorDrawable)
+        (appContext.getDrawable(R.drawable.dg_avd_call_pulse) as? AnimatedVectorDrawable)
             ?.also { it.callback = host }
     }
 
     private val otpPulse: AnimatedVectorDrawable? by lazy {
-        (context.getDrawable(R.drawable.dg_avd_otp_pulse) as? AnimatedVectorDrawable)
+        (appContext.getDrawable(R.drawable.dg_avd_otp_pulse) as? AnimatedVectorDrawable)
             ?.also { it.callback = host }
     }
 
@@ -31,6 +31,7 @@ class IslandAnimationController(
     private val deliveryMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_delivery_motion) }
     private val rideMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_ride_motion) }
     private val navigationMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_navigation_motion) }
+    private var activeNotificationKind: NotificationAnimationKind? = null
 
     private fun load(resourceId: Int): AnimatedVectorDrawable? =
         (appContext.getDrawable(resourceId) as? AnimatedVectorDrawable)?.also { it.callback = host }
@@ -41,11 +42,26 @@ class IslandAnimationController(
     }
 
     fun syncNotification(kind: NotificationAnimationKind, active: Boolean, attached: Boolean, paused: Boolean) {
-        val enabled = active && attached && !paused
-        syncDrawable(messageMotion, enabled && kind == NotificationAnimationKind.MESSAGE)
-        syncDrawable(deliveryMotion, enabled && kind == NotificationAnimationKind.DELIVERY)
-        syncDrawable(rideMotion, enabled && kind == NotificationAnimationKind.RIDE)
-        syncDrawable(navigationMotion, enabled && kind == NotificationAnimationKind.NAVIGATION)
+        val desiredKind = kind.takeIf { active && attached && !paused && it != NotificationAnimationKind.GENERIC }
+        // Do not restart a completed one-shot animation on every notification update.
+        if (desiredKind == activeNotificationKind) return
+        stopNotificationMotions()
+        activeNotificationKind = desiredKind
+        when (desiredKind) {
+            NotificationAnimationKind.MESSAGE -> messageMotion?.start()
+            NotificationAnimationKind.DELIVERY -> deliveryMotion?.start()
+            NotificationAnimationKind.RIDE -> rideMotion?.start()
+            NotificationAnimationKind.NAVIGATION -> navigationMotion?.start()
+            else -> Unit
+        }
+    }
+
+    private fun stopNotificationMotions() {
+        messageMotion?.stop()
+        deliveryMotion?.stop()
+        rideMotion?.stop()
+        navigationMotion?.stop()
+        activeNotificationKind = null
     }
 
     fun drawNotification(canvas: Canvas, kind: NotificationAnimationKind, centerX: Float, centerY: Float, size: Int): Boolean {
