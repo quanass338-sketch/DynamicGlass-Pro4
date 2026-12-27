@@ -286,11 +286,18 @@ class NotificationAccessService : NotificationListenerService() {
             )
         }.take(2)
         val appIcon = try {
-            notification.smallIcon?.loadDrawable(this)?.let { drawable ->
-                val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            // Prefer the originating application's launcher icon. Notification
+            // smallIcon is often a tiny monochrome status glyph, not an app icon.
+            val drawable = try {
+                packageManager.getApplicationIcon(sbn.packageName)
+            } catch (_: Exception) {
+                notification.smallIcon?.loadDrawable(this)
+            }
+            drawable?.let {
+                val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
                 val iconCanvas = Canvas(bitmap)
-                drawable.setBounds(0, 0, 48, 48)
-                drawable.draw(iconCanvas)
+                it.setBounds(0, 0, 96, 96)
+                it.draw(iconCanvas)
                 bitmap
             }
         } catch (_: Exception) {
