@@ -108,6 +108,45 @@ class NotificationStoreTest {
 
 
     @Test
+    fun appGroupsTrackUnreadCountsAndOpeningDetailsMarksNoticeRead() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 500L, packageName = "chat"),
+                notice("chat-2", timestamp = 400L, packageName = "chat"),
+                notice("mail-1", timestamp = 300L, packageName = "mail")
+            )
+        )
+        assertEquals(2, NotificationStore.appGroups().first { it.packageName == "chat" }.unreadCount)
+        assertEquals(3, NotificationStore.unreadCount())
+
+        assertTrue(NotificationStore.markRead("chat-1"))
+        assertEquals(1, NotificationStore.appGroups().first { it.packageName == "chat" }.unreadCount)
+        assertEquals(2, NotificationStore.unreadCount())
+        assertFalse(NotificationStore.markRead("missing"))
+    }
+
+    @Test
+    fun newNotificationUpdateBecomesUnreadAndSnapshotSyncPreservesReadState() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 500L, packageName = "chat"),
+                notice("chat-2", timestamp = 400L, packageName = "chat")
+            )
+        )
+        NotificationStore.markRead("chat-1")
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", title = "Refreshed", timestamp = 600L, packageName = "chat"),
+                notice("chat-2", timestamp = 400L, packageName = "chat")
+            )
+        )
+        assertEquals(1, NotificationStore.appGroups().first { it.packageName == "chat" }.unreadCount)
+
+        NotificationStore.addOrUpdate(notice("chat-1", title = "New activity", timestamp = 700L, packageName = "chat"))
+        assertEquals(2, NotificationStore.appGroups().first { it.packageName == "chat" }.unreadCount)
+    }
+
+    @Test
     fun removingLastNoticeInSelectedAppGroupReturnsToAllApps() {
         NotificationStore.replaceAll(
             listOf(

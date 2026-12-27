@@ -60,13 +60,15 @@ data class NoticePageSnapshot(
 data class NoticeAppGroup(
     val packageName: String,
     val appName: String,
-    val count: Int
+    val count: Int,
+    val unreadCount: Int
 )
 
 object NotificationStore {
     private const val MAX_NOTICES = 15
     private val lock = Any()
     private val items = mutableListOf<NoticeItem>()
+    private val readKeys = mutableSetOf<String>()
     private var recentlyDismissed: NoticeItem? = null
     private var selectedGroupPackage: String? = null
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -122,6 +124,8 @@ object NotificationStore {
             if (recentlyDismissed?.key == sanitized.key) recentlyDismissed = null
 
             items.removeAll { it.key == sanitized.key }
+            // A fresh post/update returns this notification to unread state.
+            readKeys.remove(sanitized.key)
             items.add(0, sanitized)
             sortGroupedLocked()
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
@@ -184,6 +188,7 @@ object NotificationStore {
             val clearedUndo = recentlyDismissed?.key == safeKey
 
             if (clearedUndo) recentlyDismissed = null
+            readKeys.remove(safeKey)
 
             if (removedFromQueue) {
                 // Preserve the selected notification by identity when another item is removed.
@@ -203,6 +208,7 @@ object NotificationStore {
             val hadState = items.isNotEmpty() || recentlyDismissed != null
 
             items.clear()
+            readKeys.clear()
             recentlyDismissed = null
             selectedGroupPackage = null
             currentIndex = 0
@@ -226,11 +232,28 @@ object NotificationStore {
                 val representative = group.maxWithOrNull(
                     compareBy<NoticeItem> { it.queuePriority() }.thenBy { it.timestamp }
                 ) ?: group.first()
-                NoticeAppGroup(groupKey(representative), representative.appName, group.size)
+                NoticeAppGroup(
+                    groupKey(representative),
+                    representative.appName,
+                    group.size,
+                    group.count { it.key !in readKeys }
+                )
             }
     }
 
     fun selectedGroup(): String? = synchronized(lock) { selectedGroupPackage }
+
+    /** Marks a notification read after the user opens its details or launches its app. */
+    fun markRead(key: String): Boolean {
+        val changed = synchronized(lock) {
+            if (items.none { it.key == key }) return@synchronized false
+            readKeys.add(key)
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    fun unreadCount(): Int = synchronized(lock) { items.count { it.key !in readKeys } }
 
     /** Cycles between all notifications and each app group, preserving local queue order. */
     fun cycleGroupFilter() {
@@ -384,6 +407,9 @@ object NotificationStore {
             .take(MAX_NOTICES)
         synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
+            val retainedReadKeys = readKeys.intersect(cleaned.map { it.key }.toSet())
+            readKeys.clear()
+            readKeys.addAll(retainedReadKeys)
             recentlyDismissed = null
             items.clear()
             items.addAll(cleaned)

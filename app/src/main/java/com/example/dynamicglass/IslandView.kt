@@ -1239,9 +1239,11 @@ class IslandView(context: Context) : View(context) {
             val groupPosition = queue.groupPosition to queue.groupSize
             val groups = NotificationStore.appGroups()
             val selectedGroup = NotificationStore.selectedGroup()
-            val groupLabel = if (selectedGroup == null) "全部应用 · ${groups.size}组" else {
+            val groupLabel = if (selectedGroup == null) {
+                "全部应用 · ${NotificationStore.unreadCount()}条未读 · ${groups.size}组"
+            } else {
                 val group = groups.firstOrNull { it.packageName == selectedGroup }
-                "${group?.appName ?: "应用"} · ${group?.count ?: 0}条 · 点按切换"
+                "${group?.appName ?: "应用"} · 未读${group?.unreadCount ?: 0}/${group?.count ?: 0} · 点按切换"
             }
             val noticeLabel = if (notice == null) {
                 battery?.detailLabel()
@@ -1898,6 +1900,7 @@ class IslandView(context: Context) : View(context) {
                             if (currentNotice != null && currentNotice.otpCode == null &&
                                 TimerStore.state == TimerStore.State.IDLE) {
                                 noticeDetailExpanded = true
+                                NotificationStore.markRead(currentNotice.key)
                                 noticeDetailKey = currentNotice.key
                                 noticeDetailOffset = 0
                                 animateNoticeDetail(1f)
@@ -1931,6 +1934,7 @@ class IslandView(context: Context) : View(context) {
 
     private fun openCurrentNoticeApp() {
         val notice = NotificationStore.getCurrent() ?: return
+        NotificationStore.markRead(notice.key)
         try {
             notice.contentIntent?.send()
             if (notice.contentIntent != null) {
