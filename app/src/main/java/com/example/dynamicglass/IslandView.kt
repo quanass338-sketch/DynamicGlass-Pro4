@@ -1351,6 +1351,11 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    /** Expand the island for a notification from a user-selected app. */
+    fun expandForSelectedNotification() {
+        if (!expanded) setExpandedState(true)
+    }
+
     /** Collapse the expanded popup when accessibility reports a tap in another app. */
     fun collapseForOutsideTap() {
         if (expanded) setExpandedState(false)
