@@ -1268,7 +1268,8 @@ class IslandView(context: Context) : View(context) {
             // the next queued item is on the right. Horizontal swipes page through
             // the queue, while tapping the right card advances to that item.
             val secondNotice = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) {
-                NotificationStore.getAll().firstOrNull { it.key != notice?.key }
+                // Keep the preview card aligned with the queue's actual next-page order.
+                NotificationStore.getNext()
             } else null
             if (notice != null && secondNotice != null && height >= dp(112f)) {
                 val leftCard = RectF(dp(12f), dp(82f), width / 2f - dp(4f), dp(122f))

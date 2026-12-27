@@ -210,6 +210,12 @@ object NotificationStore {
         items.getOrNull(currentIndex)
     }
 
+    /** Returns the next carousel card using the same queue order as next(). */
+    fun getNext(): NoticeItem? = synchronized(lock) {
+        if (items.size < 2) return null
+        items.getOrNull((currentIndex + 1) % items.size)
+    }
+
     fun next() {
         val changed = synchronized(lock) {
             if (items.size > 1) {

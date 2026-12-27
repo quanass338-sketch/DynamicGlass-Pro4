@@ -53,6 +53,24 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun getNext_returnsTheImmediateNextCarouselItemFromCurrentSelection() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("first", timestamp = 300L),
+                notice("second", timestamp = 200L),
+                notice("third", timestamp = 100L)
+            )
+        )
+        NotificationStore.next()
+
+        assertEquals("second", NotificationStore.getCurrent()?.key)
+        assertEquals("third", NotificationStore.getNext()?.key)
+
+        NotificationStore.next()
+        assertEquals("first", NotificationStore.getNext()?.key)
+    }
+
+    @Test
     fun undoDismiss_restoresHiddenNoticeWithoutStealingSelection() {
         NotificationStore.replaceAll(
             listOf(
