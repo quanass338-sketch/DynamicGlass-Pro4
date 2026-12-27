@@ -1028,6 +1028,10 @@ class IslandView(context: Context) : View(context) {
         secondaryPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
         drawExpandedMediaVisualizer(canvas)
+        // The metadata and visualizer use the scaled canvas. Media hit rectangles
+        // are already scaled in updateControlRects(), so draw the seek track and
+        // transport controls after restoring the canvas to avoid double scaling.
+        canvas.restoreToCount(contentSave)
         textPaint.textAlign = Paint.Align.LEFT
         secondaryPaint.textAlign = Paint.Align.LEFT
 
@@ -1042,15 +1046,14 @@ class IslandView(context: Context) : View(context) {
             canvas.drawRoundRect(filled, dp(3f), dp(3f), accentPaint)
         }
         secondaryPaint.textSize = dp(10f)
-        canvas.drawText(formatMediaTime(position), track.left, dp(164f), secondaryPaint)
+        canvas.drawText(formatMediaTime(position), track.left, dp(164f) * mediaLayoutScaleY, secondaryPaint)
         val total = formatMediaTime(duration)
-        canvas.drawText(total, track.right - secondaryPaint.measureText(total), dp(164f), secondaryPaint)
+        canvas.drawText(total, track.right - secondaryPaint.measureText(total), dp(164f) * mediaLayoutScaleY, secondaryPaint)
 
         drawControl(canvas, prevMediaRect, "◀", MediaBridge.canSkipPrev)
         drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
             if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
         drawControl(canvas, nextMediaRect, "▶", MediaBridge.canSkipNext)
-        canvas.restoreToCount(contentSave)
     }
 
     private fun drawExpanded(canvas: Canvas) {
