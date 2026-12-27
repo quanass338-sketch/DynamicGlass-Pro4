@@ -204,6 +204,7 @@ object LiveActivityStore {
     fun update(packageName: String, category: String, text: String) {
         val normalized = text.trim().take(320)
         if (normalized.isBlank()) return
+        if (!LiveActivityParser.isActionable(category, normalized)) return
         val content = LiveActivityParser.parse(category, normalized)
         val previous = current
         if (previous?.packageName == packageName && previous.text == normalized &&
