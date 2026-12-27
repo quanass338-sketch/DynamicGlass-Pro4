@@ -28,7 +28,8 @@ object LiveActivityParser {
                 "骑手|配送中|正在配送|预计.{0,12}(送达|到达)|已送达|商家已接单|等待骑手|取餐中|待取餐|订单已完成|订单已取消|退款成功|订单关闭",
                 RegexOption.IGNORE_CASE
             ).containsMatchIn(value)
-            category.contains("导航") -> hasNavigationInstruction(value) || Regex("导航结束|行程结束", RegexOption.IGNORE_CASE).containsMatchIn(value)
+            category.contains("打车") && category.contains("导航") -> hasNavigationInstruction(value) || Regex("司机|上车点|行程中|已接单|等待上车|车牌|预计.{0,10}到达|行程结束|订单已结束|订单已完成|已取消|已到达目的地|已支付", RegexOption.IGNORE_CASE).containsMatchIn(value)
+            category.contains("导航") -> hasNavigationInstruction(value) || Regex("导航结束|行程结束|已取消", RegexOption.IGNORE_CASE).containsMatchIn(value)
             category.contains("打车") -> Regex(
                 "司机|上车点|行程中|已接单|等待上车|车牌|车牌号|预计.{0,10}到达|行程结束|订单已结束|订单已完成|已取消|已到达目的地|已支付",
                 RegexOption.IGNORE_CASE
@@ -52,8 +53,12 @@ object LiveActivityParser {
                 "已送达|订单已完成|订单已取消|已取消|退款成功|订单关闭",
                 RegexOption.IGNORE_CASE
             ).containsMatchIn(value)
+            category.contains("打车") && category.contains("导航") -> Regex(
+                "到达目的地|已到达目的地|导航结束|行程结束|订单已结束|订单已完成|已取消|已支付",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(value)
             category.contains("导航") -> Regex(
-                "到达目的地|已到达目的地|导航结束|行程结束",
+                "到达目的地|已到达目的地|导航结束|行程结束|已取消",
                 RegexOption.IGNORE_CASE
             ).containsMatchIn(value)
             category.contains("打车") -> Regex(
