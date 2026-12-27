@@ -924,6 +924,33 @@ class IslandView(context: Context) : View(context) {
         secondaryPaint.textSize = dp(12f)
         secondaryPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
+
+        // Offline animated music visualizer. It is driven by the local animation
+        // phase and playback state; no microphone, network, or audio recording.
+        if (MediaBridge.isPlaying) {
+            val barCount =  thirtyTwoBars()
+            val centerX = width / 2f
+            val totalWidth = minOf(width - dp(72f), dp(176f))
+            val barGap = dp(2f)
+            val barWidth = ((totalWidth - barGap * (barCount - 1)) / barCount).coerceAtLeast(dp(1f))
+            val startX = centerX - (barCount * barWidth + (barCount - 1) * barGap) / 2f
+            val baseline = dp(137f)
+            val oldAlpha = accentPaint.alpha
+            for (index in 0 until barCount) {
+                val wave = (sin(phase * 1.7f + index * 0.62f) * 0.5f + 0.5f)
+                val envelope = (0.25f + wave * 0.75f)
+                val barHeight = dp(3f) + dp(12f) * envelope
+                val left = startX + index * (barWidth + barGap)
+                val bar = RectF(left, baseline - barHeight, left + barWidth, baseline)
+                accentPaint.alpha = (150 + wave * 105f).toInt().coerceIn(0, 255)
+                canvas.drawRoundRect(bar, barWidth / 2f, barWidth / 2f, accentPaint)
+            }
+            accentPaint.alpha = oldAlpha
+        } else {
+            secondaryPaint.textSize = dp(10f)
+            secondaryPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("已暂停", width / 2f, dp(137f), secondaryPaint)
+        }
         textPaint.textAlign = Paint.Align.LEFT
         secondaryPaint.textAlign = Paint.Align.LEFT
 
@@ -2089,6 +2116,8 @@ class IslandView(context: Context) : View(context) {
         }
         return if (result.isEmpty()) "" else "$result…"
     }
+
+    private fun thirtyTwoBars(): Int = 32
 
     private fun formatMediaTime(positionMs: Long): String {
         val totalSeconds = positionMs.coerceAtLeast(0L) / 1_000L
