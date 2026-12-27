@@ -59,9 +59,20 @@ class NotificationAccessService : NotificationListenerService() {
         }
         val item = processNotification(sbn)
         if (item != null) {
+            var accepted = false
             synchronized(lifecycleLock) {
                 if (listenerConnected && lifecycleGeneration == requestGeneration) {
                     NotificationStore.addOrUpdate(item)
+                    accepted = true
+                }
+            }
+            if (accepted) {
+                val autoExpandPackages = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+                    .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
+                if (item.packageName in autoExpandPackages) {
+                    mainHandler.post {
+                        AccessibilityIslandWindow.view?.expandForSelectedNotification()
+                    }
                 }
             }
         }
