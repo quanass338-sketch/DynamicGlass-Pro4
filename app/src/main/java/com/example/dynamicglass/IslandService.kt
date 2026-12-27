@@ -39,16 +39,14 @@ class IslandService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    mainHandler.removeCallbacksAndMessages(null)
-                    islandView?.visibility = View.GONE
+                    // The display is off; keep the window attached and only pause
+                    // frame work. Hiding it here prevented lock-screen restoration.
                     islandView?.pauseAnimation()
                 }
                 Intent.ACTION_SCREEN_ON -> {
-                    // One UI may still be rebuilding the display/overlay surfaces
-                    // when SCREEN_ON is delivered. Retry after the keyguard settles.
-                    mainHandler.postDelayed({
-                        if (keyguardManager?.isKeyguardLocked != true) restoreIslandWindow()
-                    }, SCREEN_WAKE_RESTORE_DELAY_MS)
+                    // Restore on the keyguard too: the island is intended to remain
+                    // visible on the lock screen, not only after authentication.
+                    mainHandler.postDelayed({ restoreIslandWindow() }, SCREEN_WAKE_RESTORE_DELAY_MS)
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     mainHandler.postDelayed({ restoreIslandWindow() }, USER_PRESENT_RESTORE_DELAY_MS)
@@ -93,10 +91,8 @@ class IslandService : Service() {
             islandView = hosted
             updatePositionIfNeeded()
             hosted.refreshConfig()
-            if (keyguardManager?.isKeyguardLocked != true) {
-                hosted.visibility = View.VISIBLE
-                hosted.resumeAnimation()
-            }
+            hosted.visibility = View.VISIBLE
+            hosted.resumeAnimation()
         } else {
             val shown = showIsland()
             isRunning = shown
@@ -208,9 +204,9 @@ class IslandService : Service() {
 
     fun attachAccessibilityWindow(view: IslandView?) {
         islandView = view
-        if (view != null && keyguardManager?.isKeyguardLocked == true) {
-            view.visibility = View.GONE
-            view.pauseAnimation()
+        if (view != null) {
+            view.visibility = View.VISIBLE
+            view.resumeAnimation()
         }
     }
 
@@ -274,7 +270,6 @@ class IslandService : Service() {
             .setContentText("灵动岛服务运行中")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .build()
