@@ -8,8 +8,8 @@ class IslandActivityTransitionPolicyTest {
     private fun identity(
         activity: IslandActivityScheduler.Activity,
         callState: String = "IDLE",
-        charging: Boolean? = null
-    ) = IslandActivityTransitionPolicy.identity(activity, callState, charging)
+        batteryState: String? = null
+    ) = IslandActivityTransitionPolicy.identity(activity, callState, batteryState)
 
     @Test
     fun sameActivityKeepsIdentityAcrossPayloadRefreshes() {
@@ -42,10 +42,18 @@ class IslandActivityTransitionPolicyTest {
             identity(IslandActivityScheduler.Activity.CALL, callState = "OFFHOOK")
         )
         assertNotEquals(
-            identity(IslandActivityScheduler.Activity.BATTERY, charging = true),
-            identity(IslandActivityScheduler.Activity.BATTERY, charging = false)
+            identity(IslandActivityScheduler.Activity.BATTERY, batteryState = "CHARGING"),
+            identity(IslandActivityScheduler.Activity.BATTERY, batteryState = "PROTECTED")
         )
     }
+    @Test
+    fun eachBatteryModeGetsItsOwnTransitionIdentity() {
+        val modes = listOf("PLUGGED_IN", "CHARGING", "PROTECTED", "FULL", "UNPLUGGED")
+        assertEquals(modes.size, modes.map {
+            identity(IslandActivityScheduler.Activity.BATTERY, batteryState = it)
+        }.toSet().size)
+    }
+
     @Test
     fun expandedEntranceUsesSharedMotionOnlyForActivitiesWithoutDedicatedTransitions() {
         assertEquals(true, IslandActivityTransitionPolicy.usesExpandedContentEntrance(

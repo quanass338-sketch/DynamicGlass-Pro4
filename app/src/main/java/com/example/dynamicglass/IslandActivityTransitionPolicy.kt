@@ -17,11 +17,11 @@ internal object IslandActivityTransitionPolicy {
     fun identity(
         activity: IslandActivityScheduler.Activity,
         callState: String,
-        batteryCharging: Boolean?
+        batteryState: String? = null
     ): String = when (activity) {
         IslandActivityScheduler.Activity.CALL -> "CALL:$callState"
         IslandActivityScheduler.Activity.OTP -> "OTP"
-        IslandActivityScheduler.Activity.BATTERY -> "BATTERY:$batteryCharging"
+        IslandActivityScheduler.Activity.BATTERY -> "BATTERY:${batteryState ?: "UNKNOWN"}"
         IslandActivityScheduler.Activity.NOTIFICATION -> "NOTICE"
         IslandActivityScheduler.Activity.PLAYING_MEDIA -> "PLAYING_MEDIA"
         IslandActivityScheduler.Activity.PAUSED_MEDIA -> "PAUSED_MEDIA"

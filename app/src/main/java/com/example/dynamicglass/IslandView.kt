@@ -273,14 +273,17 @@ class IslandView(context: Context) : View(context) {
             // animated theme's visual phase tied to its original 80 ms cadence.
             val powerSaveMode = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
                 ?.isPowerSaveMode == true
+            val batteryAnimating = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.BATTERY &&
+                BatteryVisualState.from(BatteryStatusStore.snapshot()) == BatteryVisualState.CHARGING
             val intervalMs = when {
                 expanded && MediaBridge.isPlaying -> if (powerSaveMode) 33L else 16L
                 MediaBridge.isPlaying -> if (powerSaveMode) 120L else 66L
                 expanded && CallStateStore.state == CallStateStore.State.OFFHOOK -> 1000L
+                batteryAnimating -> if (powerSaveMode) 240L else 80L
                 theme.isAnimated -> if (powerSaveMode) 240L else 80L
                 else -> return
             }
-            if (theme.isAnimated) {
+            if (theme.isAnimated || batteryAnimating) {
                 phase = (phase + 0.045f * (intervalMs / 80f)) % (Math.PI.toFloat() * 2f)
             }
             invalidate()
@@ -292,7 +295,9 @@ class IslandView(context: Context) : View(context) {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
         val theme = GlassTheme.getCurrent(context)
-        if (theme.isAnimated || MediaBridge.isPlaying ||
+        val batteryAnimating = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.BATTERY &&
+            BatteryVisualState.from(BatteryStatusStore.snapshot()) == BatteryVisualState.CHARGING
+        if (theme.isAnimated || MediaBridge.isPlaying || batteryAnimating ||
             (expanded && CallStateStore.state == CallStateStore.State.OFFHOOK)) {
             handler.post(animRunnable)
         }
@@ -766,7 +771,7 @@ class IslandView(context: Context) : View(context) {
         val identity = IslandActivityTransitionPolicy.identity(
             activity = activity,
             callState = CallStateStore.state.name,
-            batteryCharging = battery?.charging
+            batteryState = BatteryVisualState.from(battery).name
         )
         if (identity == lastSpecialIdentity) return
         lastSpecialIdentity = identity
@@ -883,25 +888,46 @@ class IslandView(context: Context) : View(context) {
                 }
             }
             IslandActivityScheduler.Activity.BATTERY -> {
-                val battery = BatteryStatusStore.snapshot()
-                when {
-                    battery?.charging == true -> {
-                        // Charging pulse is driven by the existing animation frame loop.
+                when (BatteryVisualState.from(BatteryStatusStore.snapshot())) {
+                    BatteryVisualState.CHARGING -> {
+                        // A lightweight halo runs only while this battery activity is visible.
                         val pulse = 0.5f + 0.5f * sin(phase * 1.8f)
                         val previousAlpha = accentPaint.alpha
-                        accentPaint.alpha = (70f + 120f * pulse).toInt().coerceIn(0, 190)
+                        accentPaint.alpha = (65f + 125f * pulse).toInt().coerceIn(0, 190)
                         canvas.drawCircle(x, centerY, dp(8f + pulse * 3f), accentPaint)
                         accentPaint.alpha = previousAlpha
                         drawVectorIndicator(canvas, R.drawable.dg_ic_bolt, x, centerY, 16f)
                     }
-                    battery?.pluggedIn == true && !battery.fullyCharged -> {
-                        // Battery protection / thermal pause: remain visible but do not animate.
+                    BatteryVisualState.PROTECTED -> {
                         drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
+                        val pausePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            strokeWidth = dp(1.8f)
+                            strokeCap = Paint.Cap.ROUND
+                        }
+                        canvas.drawLine(x - dp(2f), centerY - dp(3f), x - dp(2f), centerY + dp(3f), pausePaint)
+                        canvas.drawLine(x + dp(2f), centerY - dp(3f), x + dp(2f), centerY + dp(3f), pausePaint)
                     }
-                    battery?.fullyCharged == true -> {
+                    BatteryVisualState.FULL -> {
                         drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
+                        val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            style = Paint.Style.STROKE
+                            strokeWidth = dp(1.8f)
+                            strokeCap = Paint.Cap.ROUND
+                            strokeJoin = Paint.Join.ROUND
+                        }
+                        val check = Path().apply {
+                            moveTo(x - dp(4f), centerY)
+                            lineTo(x - dp(1f), centerY + dp(3f))
+                            lineTo(x + dp(5f), centerY - dp(4f))
+                        }
+                        canvas.drawPath(check, checkPaint)
                     }
-                    else -> drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
+                    BatteryVisualState.PLUGGED_IN,
+                    BatteryVisualState.UNPLUGGED,
+                    BatteryVisualState.UNKNOWN ->
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
                 }
             }
             IslandActivityScheduler.Activity.OTP -> {
