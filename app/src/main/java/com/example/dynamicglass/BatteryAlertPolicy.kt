@@ -25,8 +25,7 @@ object BatteryAlertPolicy {
             if (lowEnabled && !next.charging && (enteredLowState || unpluggedIntoLowState)) {
                 add(Alert.LOW_BATTERY)
             }
-            if (fullEnabled && next.charging && next.levelPercent >= 100 &&
-                previous.levelPercent < 100) {
+            if (fullEnabled && next.fullyCharged && !previous.fullyCharged) {
                 add(Alert.FULLY_CHARGED)
             }
         }
