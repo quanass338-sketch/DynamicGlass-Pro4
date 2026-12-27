@@ -1019,11 +1019,11 @@ class IslandView(context: Context) : View(context) {
 
         val title = if (MediaBridge.title.isNotBlank()) truncate(MediaBridge.title, 42) else "正在播放"
         val artist = MediaBridge.artist.ifBlank { if (MediaBridge.isPlaying) "正在播放" else "已暂停" }
+        val contentSave = canvas.save()
+        canvas.scale(1f, mediaLayoutScaleY, 0f, 0f)
         textPaint.textSize = dp(17f)
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(title, width - dp(44f), textPaint), width / 2f, dp(91f), textPaint)
-        val contentSave = canvas.save()
-        canvas.scale(1f, mediaLayoutScaleY, 0f, 0f)
         secondaryPaint.textSize = dp(12f)
         secondaryPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
