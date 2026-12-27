@@ -602,7 +602,12 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.Activity.OTP -> "验证码 · ${notice?.otpCode.orEmpty()}"
             IslandActivityScheduler.Activity.LIVE_ACTIVITY -> livePresentation?.compactLabel?.let { truncate(it, 30) } ?: "实时活动"
             IslandActivityScheduler.Activity.NOTIFICATION -> notice?.title?.takeIf { it.isNotBlank() }?.let { truncate(it, 18) } ?: "新通知"
-            IslandActivityScheduler.Activity.BATTERY -> if (battery?.charging == true) "充电中 · ${battery.levelPercent}%" else "电量 ${battery?.levelPercent ?: 0}%"
+            IslandActivityScheduler.Activity.BATTERY -> when {
+                battery?.fullyCharged == true -> "已充满 · 100%"
+                battery?.charging == true -> "充电中 · ${battery.levelPercent}%"
+                battery?.pluggedIn == true -> "充电保护 · ${battery.levelPercent}%"
+                else -> "电量 ${battery?.levelPercent ?: 0}%"
+            }
             IslandActivityScheduler.Activity.IDLE -> "DynamicGlass"
         }
 
@@ -878,12 +883,26 @@ class IslandView(context: Context) : View(context) {
                 }
             }
             IslandActivityScheduler.Activity.BATTERY -> {
-                val icon = if (BatteryStatusStore.snapshot()?.charging == true) {
-                    R.drawable.dg_ic_bolt
-                } else {
-                    R.drawable.dg_ic_battery
+                val battery = BatteryStatusStore.snapshot()
+                when {
+                    battery?.charging == true -> {
+                        // Charging pulse is driven by the existing animation frame loop.
+                        val pulse = 0.5f + 0.5f * sin(phase * 1.8f)
+                        val previousAlpha = accentPaint.alpha
+                        accentPaint.alpha = (70f + 120f * pulse).toInt().coerceIn(0, 190)
+                        canvas.drawCircle(x, centerY, dp(8f + pulse * 3f), accentPaint)
+                        accentPaint.alpha = previousAlpha
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_bolt, x, centerY, 16f)
+                    }
+                    battery?.pluggedIn == true && !battery.fullyCharged -> {
+                        // Battery protection / thermal pause: remain visible but do not animate.
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
+                    }
+                    battery?.fullyCharged == true -> {
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
+                    }
+                    else -> drawVectorIndicator(canvas, R.drawable.dg_ic_battery, x, centerY, 16f)
                 }
-                drawVectorIndicator(canvas, icon, x, centerY, 16f)
             }
             IslandActivityScheduler.Activity.OTP -> {
                 if (!animationController.drawOtp(canvas, x, centerY, dp(16f).toInt())) {
