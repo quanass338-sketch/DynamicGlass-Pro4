@@ -167,6 +167,10 @@ class IslandView(context: Context) : View(context) {
     private var liveActivityTransitionProgress = 1f
     private var liveActivityTransitionAnimator: ValueAnimator? = null
     private var lastLiveActivityIdentity: String? = null
+    private var liveActivityStageProgress = 1f
+    private var liveActivityStageAnimator: ValueAnimator? = null
+    private var lastLiveActivityStageIdentity: String? = null
+    private var liveActivityStageGeneration = 0L
     private var specialMotionProgress = 1f
     private var specialMotionAnimator: ValueAnimator? = null
     private var lastSpecialIdentity: String? = null
@@ -177,6 +181,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) {
             syncAlbumArtTransition()
             syncLiveActivityTransition()
+            syncLiveActivityStageTransition()
             syncSpecialAnimation()
             syncCallPulseAnimation()
             syncOtpPulseAnimation()
@@ -299,6 +304,8 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.addListener(stateUpdateListener)
         callStateListener()
         syncSpecialAnimation()
+        syncLiveActivityTransition()
+        syncLiveActivityStageTransition()
         syncCallPulseAnimation()
         syncOtpPulseAnimation()
         startExpansionSpringIfNeeded()
@@ -330,6 +337,9 @@ class IslandView(context: Context) : View(context) {
         liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
         liveActivityTransitionAnimator = null
+        liveActivityStageGeneration++
+        liveActivityStageAnimator?.cancel()
+        liveActivityStageAnimator = null
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
@@ -354,6 +364,9 @@ class IslandView(context: Context) : View(context) {
         liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
         liveActivityTransitionAnimator = null
+        liveActivityStageGeneration++
+        liveActivityStageAnimator?.cancel()
+        liveActivityStageAnimator = null
     }
 
     fun resumeAnimation() {
@@ -620,6 +633,33 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    /** Animate meaningful delivery/ride/navigation stage changes without
+     * replaying the activity's main entrance animation for every ETA update. */
+    private fun syncLiveActivityStageTransition() {
+        val presentation = LiveActivityFormatter.format(LiveActivityStore.snapshot())
+        val identity = presentation?.let { it.category + "|" + it.stage }
+        if (identity == lastLiveActivityStageIdentity) return
+        lastLiveActivityStageIdentity = identity
+        liveActivityStageAnimator?.cancel()
+        val generation = ++liveActivityStageGeneration
+        if (identity == null || !isAttachedToWindow || isPaused) {
+            liveActivityStageProgress = 1f
+            liveActivityStageAnimator = null
+            invalidate()
+            return
+        }
+        liveActivityStageProgress = 0f
+        liveActivityStageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                if (generation != liveActivityStageGeneration) return@addUpdateListener
+                liveActivityStageProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
     private fun syncSpecialAnimation() {
         val activity = IslandActivityScheduler.primaryActivity()
         val notice = NotificationStore.getCurrent()
@@ -1198,8 +1238,14 @@ class IslandView(context: Context) : View(context) {
             secondaryPaint.alpha = textPaint.alpha
             secondaryPaint.textSize = dp(9f)
             canvas.drawText(fitText("${livePresentation.category} · 实时活动", width - dp(28f), secondaryPaint), dp(14f), dp(61f), secondaryPaint)
+            val stageProgress = liveActivityStageProgress.coerceIn(0f, 1f)
+            val stageSave = canvas.save()
+            canvas.translate(0f, dp((1f - stageProgress) * 7f))
+            val stageAlpha = (255f * stageProgress).toInt().coerceIn(0, 255)
+            textPaint.alpha = stageAlpha
             textPaint.textSize = dp(12f)
             canvas.drawText(fitText(livePresentation.stage, width - dp(28f), textPaint), dp(14f), dp(80f), textPaint)
+            canvas.restoreToCount(stageSave)
             secondaryPaint.textSize = dp(9.5f)
             canvas.drawText(fitText(livePresentation.detail, width - dp(28f), secondaryPaint), dp(14f), dp(98f), secondaryPaint)
             textPaint.alpha = oldAlpha
