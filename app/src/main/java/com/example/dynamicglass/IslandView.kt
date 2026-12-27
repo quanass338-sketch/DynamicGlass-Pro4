@@ -398,9 +398,11 @@ class IslandView(context: Context) : View(context) {
         val compactWidthDp = baseWidthDp.coerceAtMost(maxWidthDp).toFloat()
         // Give the expanded island enough horizontal room for album metadata and
         // three media controls while still respecting the physical screen bounds.
-        val expandedWidthDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val mediaShowcase = MediaBridge.hasActiveSession &&
+            IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
+        val expandedWidthDp = if (mediaShowcase) (screenWidthDp - 24).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
-        val expandedHeightDp = if (MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+        val expandedHeightDp = if (mediaShowcase) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
@@ -474,7 +476,8 @@ class IslandView(context: Context) : View(context) {
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
         noticeDetailRect.set(dp(34f), dp(47f), detailTextRight, dp(73f + 49f * detailProgress))
-        val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
+        val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession &&
+            IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
         if (mediaShowcase) {
             val controlY = dp(184f)
             val controlSize = dp(38f)
@@ -494,7 +497,11 @@ class IslandView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val radius = if (expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()) dp(34f) else height / 2f
+        val mediaShowcase = MediaBridge.hasActiveSession &&
+            IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
+        // Interpolate the media surface's corner radius with the spring instead of
+        // switching abruptly at 50% expansion. Other layouts remain fully pill-shaped.
+        val radius = if (mediaShowcase) dp(19f + 15f * expansionProgress.coerceIn(0f, 1f)) else height / 2f
 
         // Flat Dynamic Island finish: opaque pure-black surface with no glass
         // tint, gradient, reflective rim, glow, or decorative border.
