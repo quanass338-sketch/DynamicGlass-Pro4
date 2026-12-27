@@ -66,6 +66,9 @@ class IslandView(context: Context) : View(context) {
     private var lastCallState = CallStateStore.State.IDLE
     private var phase = 0f
     private var isPaused = false
+    // Scale only the media panel's vertical content when a foldable cover
+    // display or constrained window cannot provide the full 238dp layout.
+    private var mediaLayoutScaleY = 1f
     private var lastClickTime = 0L
     private var noticeTransitionX = 0f
     private var noticeTransitionProgress = 1f
@@ -410,11 +413,26 @@ class IslandView(context: Context) : View(context) {
             IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
         val expandedWidthDp = if (mediaShowcase) maxWidthDp.coerceAtMost(320).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
-        val expandedHeightDp = if (mediaShowcase) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+        val heightMode = MeasureSpec.getMode(heightMeasureSpec)
+        val availableHeightDp = if (heightMode == MeasureSpec.UNSPECIFIED) {
+            Float.POSITIVE_INFINITY
+        } else {
+            MeasureSpec.getSize(heightMeasureSpec) / density
+        }
+        // Keep a small safety margin for rounded display edges and inset changes.
+        // The content and its hit targets use this same scale below.
+        mediaLayoutScaleY = if (mediaShowcase && availableHeightDp.isFinite()) {
+            ((availableHeightDp - 6f).coerceAtLeast(compactHeightDp) / 238f).coerceIn(0.5f, 1f)
+        } else {
+            1f
+        }
+        val expandedHeightDp = if (mediaShowcase) 238f * mediaLayoutScaleY
+            else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
-        setMeasuredDimension(dpInt(measuredWidthDp.toInt()), dpInt(measuredHeightDp.toInt()))
+        val measuredHeightPx = resolveSize(dpInt(measuredHeightDp.toInt()), heightMeasureSpec)
+        setMeasuredDimension(dpInt(measuredWidthDp.toInt()), measuredHeightPx)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -487,15 +505,19 @@ class IslandView(context: Context) : View(context) {
         val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession &&
             IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
         if (mediaShowcase) {
-            val controlY = dp(184f)
-            val controlSize = dp(38f)
+            val scaleY = mediaLayoutScaleY
+            val controlY = dp(184f) * scaleY
+            val controlSize = dp(38f) * scaleY
             val center = w / 2f
             playMediaRect.set(center - controlSize / 2f, controlY, center + controlSize / 2f, controlY + controlSize)
-            prevMediaRect.set(center - dp(82f), controlY + dp(3f), center - dp(44f), controlY + dp(35f))
-            nextMediaRect.set(center + dp(44f), controlY + dp(3f), center + dp(82f), controlY + dp(35f))
-            mediaProgressRect.set(dp(28f), dp(143f), w - dp(28f), dp(145f))
-            mediaProgressHitRect.set(mediaProgressRect.left, dp(134f), mediaProgressRect.right, dp(153f))
-            albumArtRect.set(dp(12f), dp(12f), dp(42f), dp(42f))
+            prevMediaRect.set(center - dp(82f), controlY + dp(3f) * scaleY,
+                center - dp(44f), controlY + dp(35f) * scaleY)
+            nextMediaRect.set(center + dp(44f), controlY + dp(3f) * scaleY,
+                center + dp(82f), controlY + dp(35f) * scaleY)
+            mediaProgressRect.set(dp(28f), dp(143f) * scaleY, w - dp(28f), dp(145f) * scaleY)
+            mediaProgressHitRect.set(mediaProgressRect.left, dp(134f) * scaleY,
+                mediaProgressRect.right, dp(153f) * scaleY)
+            albumArtRect.set(dp(12f), dp(12f) * scaleY, dp(42f), dp(42f) * scaleY)
         } else {
             albumArtRect.set(dp(12f), dp(7f), dp(42f), dp(37f))
             mediaProgressRect.set(dp(50f), dp(39f), (w - dp(112f)).coerceAtLeast(dp(55f)), dp(41f))
@@ -1000,6 +1022,8 @@ class IslandView(context: Context) : View(context) {
         textPaint.textSize = dp(17f)
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(title, width - dp(44f), textPaint), width / 2f, dp(91f), textPaint)
+        val contentSave = canvas.save()
+        canvas.scale(1f, mediaLayoutScaleY, 0f, 0f)
         secondaryPaint.textSize = dp(12f)
         secondaryPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(fitText(truncate(artist, 48), width - dp(48f), secondaryPaint), width / 2f, dp(112f), secondaryPaint)
@@ -1026,6 +1050,7 @@ class IslandView(context: Context) : View(context) {
         drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
             if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
         drawControl(canvas, nextMediaRect, "▶", MediaBridge.canSkipNext)
+        canvas.restoreToCount(contentSave)
     }
 
     private fun drawExpanded(canvas: Canvas) {
