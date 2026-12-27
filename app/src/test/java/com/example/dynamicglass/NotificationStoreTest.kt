@@ -53,6 +53,43 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun pageSnapshot_groupsTwoItemsAndLeavesSingleFinalCard() {
+        NotificationStore.replaceAll((1..5).map { notice("n$it", timestamp = (10 - it).toLong()) })
+        var page = NotificationStore.pageSnapshot()
+        assertEquals("n1", page.first?.key)
+        assertEquals("n2", page.second?.key)
+        assertEquals(0, page.pageIndex)
+        assertEquals(3, page.pageCount)
+        NotificationStore.movePage(true)
+        page = NotificationStore.pageSnapshot()
+        assertEquals("n3", page.first?.key)
+        assertEquals("n4", page.second?.key)
+        assertEquals(1, page.pageIndex)
+        NotificationStore.movePage(true)
+        page = NotificationStore.pageSnapshot()
+        assertEquals("n5", page.first?.key)
+        assertNull(page.second)
+        assertEquals(2, page.pageIndex)
+    }
+
+    @Test
+    fun movePageWrapsAcrossPairsAndCardSelectionStaysWithinPage() {
+        NotificationStore.replaceAll((1..5).map { notice("n$it", timestamp = (10 - it).toLong()) })
+        NotificationStore.selectPageItem(true)
+        assertEquals("n2", NotificationStore.getCurrent()?.key)
+        assertEquals("n1", NotificationStore.pageSnapshot().first?.key)
+        assertEquals("n2", NotificationStore.pageSnapshot().second?.key)
+        NotificationStore.movePage(true)
+        assertEquals("n3", NotificationStore.getCurrent()?.key)
+        NotificationStore.movePage(true)
+        assertEquals("n5", NotificationStore.getCurrent()?.key)
+        NotificationStore.movePage(true)
+        assertEquals("n1", NotificationStore.getCurrent()?.key)
+        NotificationStore.movePage(false)
+        assertEquals("n5", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
     fun getNext_returnsTheImmediateNextCarouselItemFromCurrentSelection() {
         NotificationStore.replaceAll(
             listOf(

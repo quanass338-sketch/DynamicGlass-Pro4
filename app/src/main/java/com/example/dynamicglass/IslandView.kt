@@ -116,6 +116,7 @@ class IslandView(context: Context) : View(context) {
     private val otpRect = RectF()
     private val prevNoticeRect = RectF()
     private val nextNoticeRect = RectF()
+    private val currentNoticeCardRect = RectF()
     private val nextNoticeCardRect = RectF()
     private val firstActionRect = RectF()
     private val secondActionRect = RectF()
@@ -149,7 +150,7 @@ class IslandView(context: Context) : View(context) {
     private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
-        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, CURRENT_NOTICE_CARD, NEXT_NOTICE_CARD, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -513,6 +514,7 @@ class IslandView(context: Context) : View(context) {
                 secondActionRect.left - actionGap, noticeTop + noticeButtonSize)
         }
         undoRect.set(w - dp(66f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
+        currentNoticeCardRect.set(dp(12f), dp(80f), w / 2f - dp(4f), dp(124f))
         nextNoticeCardRect.set(w / 2f + dp(4f), dp(80f), w - dp(12f), dp(124f))
         timerToggleRect.set(w - dp(68f), noticeTop, w - dp(12f), noticeTop + noticeButtonSize)
         timerResetRect.set(w - dp(126f), noticeTop, w - dp(74f), noticeTop + noticeButtonSize)
@@ -1264,18 +1266,15 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
             canvas.restoreToCount(compactSave)
 
-            // Render two peer notification cards. The active item is on the left;
-            // the next queued item is on the right. Horizontal swipes page through
-            // the queue, while tapping the right card advances to that item.
-            val secondNotice = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) {
-                // Keep the preview card aligned with the queue's actual next-page order.
-                NotificationStore.getNext()
-            } else null
-            if (notice != null && secondNotice != null && height >= dp(112f)) {
-                val leftCard = RectF(dp(12f), dp(82f), width / 2f - dp(4f), dp(122f))
-                val rightCard = RectF(dp( width / density / 2f + 4f), dp(82f), width - dp(12f), dp(122f))
-                drawNotificationMiniCard(canvas, leftCard, notice, true)
-                drawNotificationMiniCard(canvas, rightCard, secondNotice, false)
+            // Render a true two-card page from the queue. Page swipes advance by two.
+            val pageSnapshot = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) NotificationStore.pageSnapshot() else null
+            val firstPageNotice = pageSnapshot?.first
+            val secondPageNotice = pageSnapshot?.second
+            if (firstPageNotice != null && height >= dp(112f)) {
+                drawNotificationMiniCard(canvas, currentNoticeCardRect, firstPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2)
+                if (secondPageNotice != null) {
+                    drawNotificationMiniCard(canvas, nextNoticeCardRect, secondPageNotice, pageSnapshot.selectedIndex == pageSnapshot.pageIndex * 2 + 1)
+                }
             }
 
             if (notice != null && detailProgress > 0f && notice.key == noticeDetailKey) {
@@ -1333,7 +1332,8 @@ class IslandView(context: Context) : View(context) {
             drawControl(canvas, nextNoticeRect, "›", true)
             textPaint.textSize = dp(8f)
             textPaint.color = Color.LTGRAY
-            val page = "${NotificationStore.currentIndex + 1}/$count"
+            val pageState = NotificationStore.pageSnapshot()
+            val page = "${pageState.pageIndex + 1}/${pageState.pageCount}"
             canvas.drawText(page, prevNoticeRect.left - dp(22f), dp(63f), textPaint)
             textPaint.color = Color.WHITE
         }
@@ -1492,27 +1492,25 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun animateNoticeCardSelection(second: Boolean) {
+        val (outgoing, incoming) = NotificationStore.selectPageItem(second)
+        if (outgoing?.key == incoming?.key || incoming == null) { invalidate(); return }
+        animateNoticeTransition(outgoing, incoming, if (second) 1f else -1f)
+    }
+
     private fun animateNoticeChange(forward: Boolean) {
-        // Detach the previous animator before cancelling it. Its end/cancel
-        // callbacks must never reset the state of the transition that follows.
+        val (outgoing, incoming) = NotificationStore.movePage(forward)
+        exitNoticeDetail()
+        if (outgoing?.key == incoming?.key || incoming == null) { invalidate(); return }
+        animateNoticeTransition(outgoing, incoming, if (forward) 1f else -1f)
+    }
+
+    private fun animateNoticeTransition(outgoing: NoticeItem, incoming: NoticeItem, direction: Float) {
         val previousAnimator = noticeTransitionAnimator
         noticeTransitionAnimator = null
         previousAnimator?.cancel()
-        outgoingNotice = null
-        transitionIncomingKey = null
-        noticeTransitionProgress = 1f
-        noticeTransitionX = 0f
-
-        val (outgoing, incoming) = NotificationStore.moveSelection(forward)
-        exitNoticeDetail()
-        if (outgoing?.key == incoming?.key) {
-            invalidate()
-            return
-        }
-
-        outgoingNotice = outgoing
-        transitionIncomingKey = incoming?.key
-        val direction = if (forward) 1f else -1f
+        this.outgoingNotice = outgoing
+        transitionIncomingKey = incoming.key
         noticeTransitionProgress = 0f
         noticeTransitionX = direction * dp(18f)
         noticeTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1529,18 +1527,15 @@ class IslandView(context: Context) : View(context) {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     if (noticeTransitionAnimator === this@apply) {
                         noticeTransitionAnimator = null
-                        outgoingNotice = null
+                        this@IslandView.outgoingNotice = null
                         transitionIncomingKey = null
                         noticeTransitionProgress = 1f
                         noticeTransitionX = 0f
                         invalidate()
                     }
                 }
-
                 override fun onAnimationCancel(animation: android.animation.Animator) {
-                    if (noticeTransitionAnimator === this@apply) {
-                        noticeTransitionAnimator = null
-                    }
+                    if (noticeTransitionAnimator === this@apply) noticeTransitionAnimator = null
                 }
             })
             start()
@@ -1669,7 +1664,9 @@ class IslandView(context: Context) : View(context) {
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
             appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() -> TouchTarget.OPEN_NOTICE_APP
-            nextNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 1 &&
+            currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
+                !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.CURRENT_NOTICE_CARD
+            nextNoticeCardRect.contains(x, y) && NotificationStore.pageSnapshot().second != null &&
                 !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.NEXT_NOTICE_CARD
             noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null && TimerStore.state == TimerStore.State.IDLE && NotificationStore.getCurrent()?.otpCode == null -> TouchTarget.NOTICE_DETAIL
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
@@ -1896,7 +1893,8 @@ class IslandView(context: Context) : View(context) {
                     }
                     TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
                     TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
-                    TouchTarget.NEXT_NOTICE_CARD -> animateNoticeChange(true)
+                    TouchTarget.CURRENT_NOTICE_CARD -> animateNoticeCardSelection(false)
+                    TouchTarget.NEXT_NOTICE_CARD -> animateNoticeCardSelection(true)
                     TouchTarget.ACTION_ONE -> executeNoticeAction(0)
                     TouchTarget.ACTION_TWO -> executeNoticeAction(1)
                     TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()

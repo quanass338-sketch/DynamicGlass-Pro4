@@ -47,6 +47,14 @@ data class NoticeQueueSnapshot(
     val groupSize: Int
 )
 
+data class NoticePageSnapshot(
+    val first: NoticeItem?,
+    val second: NoticeItem?,
+    val pageIndex: Int,
+    val pageCount: Int,
+    val selectedIndex: Int
+)
+
 object NotificationStore {
     private const val MAX_NOTICES = 15
     private val lock = Any()
@@ -214,6 +222,41 @@ object NotificationStore {
     fun getNext(): NoticeItem? = synchronized(lock) {
         if (items.size < 2) return null
         items.getOrNull((currentIndex + 1) % items.size)
+    }
+
+    /** Returns the two cards belonging to the current page. */
+    fun pageSnapshot(): NoticePageSnapshot = synchronized(lock) {
+        clampIndexLocked()
+        if (items.isEmpty()) return@synchronized NoticePageSnapshot(null, null, 0, 0, 0)
+        val pageCount = (items.size + 1) / 2
+        val pageIndex = (currentIndex / 2).coerceIn(0, pageCount - 1)
+        val firstIndex = pageIndex * 2
+        NoticePageSnapshot(items.getOrNull(firstIndex), items.getOrNull(firstIndex + 1), pageIndex, pageCount, currentIndex)
+    }
+
+    /** Changes the selected card without leaving the current page. */
+    fun selectPageItem(second: Boolean): Pair<NoticeItem?, NoticeItem?> = synchronized(lock) {
+        clampIndexLocked()
+        val outgoing = items.getOrNull(currentIndex)
+        if (items.isNotEmpty()) {
+            val pageStart = (currentIndex / 2) * 2
+            val target = pageStart + if (second) 1 else 0
+            if (target in items.indices) currentIndex = target
+        }
+        outgoing to items.getOrNull(currentIndex)
+    }
+
+    /** Advances by one two-card page and wraps across the queue. */
+    fun movePage(forward: Boolean): Pair<NoticeItem?, NoticeItem?> = synchronized(lock) {
+        clampIndexLocked()
+        val outgoing = items.getOrNull(currentIndex)
+        if (items.size > 1) {
+            val pageCount = (items.size + 1) / 2
+            val currentPage = currentIndex / 2
+            val targetPage = if (forward) (currentPage + 1) % pageCount else if (currentPage == 0) pageCount - 1 else currentPage - 1
+            currentIndex = (targetPage * 2).coerceAtMost(items.lastIndex)
+        }
+        outgoing to items.getOrNull(currentIndex)
     }
 
     fun next() {
