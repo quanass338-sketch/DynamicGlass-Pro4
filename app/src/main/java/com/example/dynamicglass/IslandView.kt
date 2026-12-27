@@ -639,10 +639,7 @@ class IslandView(context: Context) : View(context) {
         if (entryProgress < 1f) canvas.restoreToCount(liveSave)
         textPaint.alpha = originalTextAlpha
 
-        if (hasMedia || notice != null) {
-            val dotX = width - dp(14f)
-            canvas.drawCircle(dotX, centerY, dp(2.5f), accentPaint)
-        }
+        // No decorative status dot: app/activity indicators must be meaningful icons.
     }
 
 
