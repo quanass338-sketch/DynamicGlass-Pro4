@@ -390,7 +390,15 @@ class IslandView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val prefs = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
-        val screenWidthDp = (resources.displayMetrics.widthPixels / density).toInt()
+        val displayWidthPx = resources.displayMetrics.widthPixels
+        val constrainedWidthPx = when (MeasureSpec.getMode(widthMeasureSpec)) {
+            MeasureSpec.EXACTLY, MeasureSpec.AT_MOST ->
+                minOf(displayWidthPx, MeasureSpec.getSize(widthMeasureSpec))
+            else -> displayWidthPx
+        }
+        // Foldable cover-screen and split-window bounds can be narrower than the
+        // display metrics snapshot. Respect the actual parent constraint as well.
+        val screenWidthDp = (constrainedWidthPx / density).toInt()
         val maxWidthDp = (screenWidthDp - 24).coerceAtLeast(120)
         val baseWidthDp = prefs.getInt("width_dp", 132).coerceIn(120, maxWidthDp)
         // Interpolate both axes so the compact capsule physically morphs into
@@ -400,7 +408,7 @@ class IslandView(context: Context) : View(context) {
         // three media controls while still respecting the physical screen bounds.
         val mediaShowcase = MediaBridge.hasActiveSession &&
             IslandActivityScheduler.usesMediaShowcase(IslandActivityScheduler.primaryActivity())
-        val expandedWidthDp = if (mediaShowcase) (screenWidthDp - 32).coerceAtMost(320).coerceAtLeast(240).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
+        val expandedWidthDp = if (mediaShowcase) maxWidthDp.coerceAtMost(320).toFloat() else (baseWidthDp + 132).coerceAtMost((screenWidthDp - 16).coerceAtLeast(120)).toFloat()
         val compactHeightDp = 38f
         val expandedHeightDp = if (mediaShowcase) 238f else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
         val progress = expansionProgress.coerceIn(0f, 1f)
