@@ -1262,6 +1262,37 @@ class IslandView(context: Context) : View(context) {
             canvas.drawText(noticeText, textStart, dp(65f), secondaryPaint)
             canvas.restoreToCount(compactSave)
 
+            // Show a second notification as its own compact card instead of
+            // hiding every queued item behind a single preview row.
+            val secondNotice = if (detailProgress <= 0f && !MediaBridge.hasActiveSession) {
+                NotificationStore.getAll().firstOrNull { it.key != notice?.key }
+            } else null
+            if (secondNotice != null && height >= dp(112f)) {
+                val card = RectF(dp(12f), dp(82f), width - dp(12f), dp(122f))
+                controlPaint.alpha = 54
+                canvas.drawRoundRect(card, dp(10f), dp(10f), controlPaint)
+                controlPaint.alpha = 255
+                val secondIcon = secondNotice.appIcon
+                val iconRect = RectF(dp(19f), dp(94f), dp(35f), dp(110f))
+                if (secondIcon != null && !secondIcon.isRecycled) {
+                    canvas.drawBitmap(secondIcon, null, iconRect, albumArtPaint)
+                } else {
+                    controlPaint.alpha = 88
+                    canvas.drawRoundRect(iconRect, dp(4f), dp(4f), controlPaint)
+                    controlPaint.alpha = 255
+                    textPaint.textSize = dp(8f)
+                    val initial = secondNotice.appName.take(1).ifBlank { "·" }
+                    canvas.drawText(initial,
+                        iconRect.centerX() - textPaint.measureText(initial) / 2f,
+                        iconRect.centerY() - (textPaint.ascent() + textPaint.descent()) / 2f,
+                        textPaint)
+                }
+                secondaryPaint.textSize = dp(9f)
+                val secondLabel = "${truncate(secondNotice.appName, 8)} · ${truncate(secondNotice.title.ifBlank { secondNotice.text }, 28)}"
+                canvas.drawText(fitText(secondLabel, width - dp(64f), secondaryPaint),
+                    dp(43f), dp(106f), secondaryPaint)
+            }
+
             if (notice != null && detailProgress > 0f && notice.key == noticeDetailKey) {
                 val detailSave = canvas.saveLayerAlpha(
                     0f, dp(43f), width.toFloat(), height.toFloat(),
