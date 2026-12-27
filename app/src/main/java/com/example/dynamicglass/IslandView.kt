@@ -1289,8 +1289,11 @@ class IslandView(context: Context) : View(context) {
         transitionIncomingKey = incoming.key
         noticeTransitionProgress = 0f
         noticeTransitionX = dp(18f)
+        val notificationSpeed = context.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("notification_animation_speed_percent", 100).coerceIn(60, 160)
+        val notificationDuration = (260L * 100L / notificationSpeed).coerceIn(160L, 430L)
         noticeTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260L
+            duration = notificationDuration
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
                 if (noticeTransitionAnimator === this@apply) {
