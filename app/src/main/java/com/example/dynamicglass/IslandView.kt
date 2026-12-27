@@ -985,6 +985,74 @@ class IslandView(context: Context) : View(context) {
         // avoid scheduling a second independent frame stream here.
     }
 
+
+    /**
+     * Navigation uses a turn cue rather than a fake percentage: the accessibility
+     * snapshot does not provide a trustworthy route-completion fraction.
+     */
+    private fun drawNavigationDirectionIndicator(canvas: Canvas, centerX: Float, centerY: Float, stage: String) {
+        val angle = when {
+            stage.contains("左") -> -90f
+            stage.contains("右") -> 90f
+            stage.contains("掉头") -> 180f
+            else -> 0f
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2.1f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val path = Path().apply {
+            moveTo(0f, dp(5f))
+            lineTo(0f, -dp(5f))
+            moveTo(-dp(4f), -dp(1f))
+            lineTo(0f, -dp(5f))
+            lineTo(dp(4f), -dp(1f))
+        }
+        val save = canvas.save()
+        canvas.rotate(angle, centerX, centerY)
+        canvas.drawPath(path.apply {
+            transform(android.graphics.Matrix().apply { setTranslate(centerX, centerY) })
+        }, paint)
+        canvas.restoreToCount(save)
+    }
+
+    /**
+     * Delivery and ride progress is a sequence of recognized status milestones,
+     * not elapsed-time progress. Navigation deliberately has no fabricated bar.
+     */
+    private fun drawLiveActivityMilestones(
+        canvas: Canvas,
+        category: String,
+        stage: String,
+        left: Float,
+        top: Float,
+        availableWidth: Float
+    ) {
+        val currentStep = LiveActivityProgressPolicy.step(category, stage) ?: return
+        val segments = LiveActivityProgressPolicy.segmentCount(category) ?: return
+        if (availableWidth <= 0f || segments <= 0) return
+        val gap = dp(4f)
+        val segmentWidth = (availableWidth - gap * (segments - 1)) / segments
+        val height = dp(3f)
+        val inactive = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            alpha = 48
+            style = Paint.Style.FILL
+        }
+        val active = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        for (index in 0 until segments) {
+            val x = left + index * (segmentWidth + gap)
+            canvas.drawRoundRect(x, top, x + segmentWidth, top + height, height / 2f, height / 2f,
+                if (index < currentStep) active else inactive)
+        }
+    }
+
     private fun syncBatteryAnimation() {
         val chargingActivity = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.BATTERY &&
             BatteryVisualState.from(BatteryStatusStore.snapshot()) == BatteryVisualState.CHARGING
@@ -1103,16 +1171,14 @@ class IslandView(context: Context) : View(context) {
                 drawMediaActivityIndicator(canvas, x, centerY, animated = false)
             }
             IslandActivityScheduler.Activity.LIVE_ACTIVITY -> {
-                val category = LiveActivityFormatter.format(LiveActivityStore.snapshot())
-                    ?.category.orEmpty().lowercase()
-                val icon = when {
-                    listOf("导航", "地图", "navigation", "map", "route").any(category::contains) ->
-                        R.drawable.dg_ic_navigation
-                    listOf("外卖", "配送", "打车", "订单", "骑行", "delivery", "ride", "order", "food").any(category::contains) ->
-                        R.drawable.dg_ic_delivery
-                    else -> R.drawable.dg_ic_delivery
+                val presentation = LiveActivityFormatter.format(LiveActivityStore.snapshot())
+                when {
+                    presentation?.category?.contains("导航") == true ->
+                        drawNavigationDirectionIndicator(canvas, x, centerY, presentation.stage)
+                    presentation?.category?.contains("打车") == true ->
+                        drawVectorIndicator(canvas, R.drawable.dg_ic_ride_motion, x, centerY, 16f)
+                    else -> drawVectorIndicator(canvas, R.drawable.dg_ic_delivery, x, centerY, 16f)
                 }
-                drawVectorIndicator(canvas, icon, x, centerY, 16f)
             }
             else -> canvas.drawCircle(x, centerY, dp(4f), accentPaint)
         }
@@ -1550,6 +1616,7 @@ class IslandView(context: Context) : View(context) {
             canvas.restoreToCount(stageSave)
             secondaryPaint.textSize = dp(9.5f)
             canvas.drawText(fitText(livePresentation.detail, width - dp(28f), secondaryPaint), dp(14f), dp(98f), secondaryPaint)
+            drawLiveActivityMilestones(canvas, livePresentation.category, livePresentation.stage, dp(14f), dp(111f), width - dp(28f))
             textPaint.alpha = oldAlpha
             secondaryPaint.alpha = oldSecondaryAlpha
             canvas.restoreToCount(activitySave)
