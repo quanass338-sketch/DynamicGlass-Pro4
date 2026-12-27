@@ -100,8 +100,6 @@ object AccessibilityIslandWindow {
         detach()
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val island = IslandView(service)
-        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean("bottom_position", false)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -113,8 +111,10 @@ object AccessibilityIslandWindow {
             PixelFormat.TRANSLUCENT
         ).apply {
             setTitle("DynamicGlass Pro 5.0 Accessibility Island")
-            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt("island_offset_y_dp", 0).coerceIn(0, 36) *
+                service.resources.displayMetrics.density).toInt()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -145,10 +145,10 @@ object AccessibilityIslandWindow {
         val wm = windowManager ?: return
         val lp = params ?: return
         val island = view ?: return
-        val bottom = service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean("bottom_position", false)
-        lp.gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        lp.y = if (bottom) (28 * service.resources.displayMetrics.density).toInt() else 0
+        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        lp.y = (service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("island_offset_y_dp", 0).coerceIn(0, 36) *
+            service.resources.displayMetrics.density).toInt()
         runCatching { wm.updateViewLayout(island, lp) }
     }
 
