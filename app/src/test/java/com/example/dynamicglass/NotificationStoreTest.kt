@@ -44,6 +44,33 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun queueSortsHighPriorityGroupsFirstAndKeepsSameAppTogether() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("app-a-normal", timestamp = 900L, priority = 0, packageName = "app-a"),
+                notice("app-b-high", timestamp = 700L, priority = 2, packageName = "app-b"),
+                notice("app-a-high", timestamp = 800L, priority = 1, packageName = "app-a"),
+                notice("app-c-normal", timestamp = 1000L, priority = 0, packageName = "app-c")
+            )
+        )
+        val queue = NotificationStore.getAll()
+        assertEquals("app-b-high", queue[0].key)
+        assertEquals(listOf("app-a-high", "app-a-normal"), queue.subList(1, 3).map { it.key })
+        assertEquals("app-c-normal", queue[3].key)
+    }
+
+    @Test
+    fun callNotificationsRankAboveOtherPriorityGroups() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("urgent-priority", timestamp = 900L, priority = 2, packageName = "urgent-app"),
+                notice("call", timestamp = 500L, packageName = "call-app").copy(isCall = true)
+            )
+        )
+        assertEquals("call", NotificationStore.getAll().first().key)
+    }
+
+    @Test
     fun addOrUpdate_enforcesQueueLimit() {
         NotificationStore.replaceAll((1..20).map { notice("notice-$it", timestamp = it.toLong()) })
 
@@ -327,7 +354,9 @@ class NotificationStoreTest {
     private fun notice(
         key: String,
         title: String = key,
-        timestamp: Long
+        timestamp: Long,
+        priority: Int = 0,
+        packageName: String = key
     ) = NoticeItem(
         key = key,
         appName = "Test",
@@ -335,6 +364,7 @@ class NotificationStoreTest {
         text = "Body",
         isCall = false,
         timestamp = timestamp,
-        packageName = key
+        packageName = packageName,
+        priority = priority
     )
 }

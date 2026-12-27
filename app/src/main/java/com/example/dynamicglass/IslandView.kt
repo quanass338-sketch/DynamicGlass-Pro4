@@ -1494,14 +1494,14 @@ class IslandView(context: Context) : View(context) {
 
     private fun animateNoticeCardSelection(second: Boolean) {
         val (outgoing, incoming) = NotificationStore.selectPageItem(second)
-        if (outgoing?.key == incoming?.key || incoming == null) { invalidate(); return }
+        if (outgoing == null || incoming == null || outgoing.key == incoming.key) { invalidate(); return }
         animateNoticeTransition(outgoing, incoming, if (second) 1f else -1f)
     }
 
     private fun animateNoticeChange(forward: Boolean) {
         val (outgoing, incoming) = NotificationStore.movePage(forward)
         exitNoticeDetail()
-        if (outgoing?.key == incoming?.key || incoming == null) { invalidate(); return }
+        if (outgoing == null || incoming == null || outgoing.key == incoming.key) { invalidate(); return }
         animateNoticeTransition(outgoing, incoming, if (forward) 1f else -1f)
     }
 

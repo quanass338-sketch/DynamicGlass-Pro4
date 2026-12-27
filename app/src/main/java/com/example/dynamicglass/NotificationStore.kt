@@ -28,8 +28,10 @@ data class NoticeItem(
     val actions: List<NoticeAction> = emptyList(),
     val appIcon: Bitmap? = null,
     val packageName: String = "",
-    val contentIntent: PendingIntent? = null
+    val contentIntent: PendingIntent? = null,
+    val priority: Int = 0
 ) {
+    fun queuePriority(): Int = if (isCall) 100 else priority
     fun formattedTime(): String {
         return try {
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
@@ -335,11 +337,21 @@ object NotificationStore {
         item.packageName.ifBlank { item.appName }.ifBlank { item.key }
 
     private fun sortGroupedLocked() {
+        // Keep each app's notifications together. Rank app groups by their
+        // strongest notification first, then by the newest item in that group.
         val groups = items.groupBy { groupKey(it) }
             .values
-            .sortedByDescending { group -> group.maxOfOrNull { it.timestamp } ?: 0L }
+            .sortedWith(
+                compareByDescending<List<NoticeItem>> { group -> group.maxOfOrNull { it.queuePriority() } ?: 0 }
+                    .thenByDescending { group -> group.maxOfOrNull { it.timestamp } ?: 0L }
+            )
         items.clear()
-        groups.forEach { group -> items.addAll(group.sortedByDescending { it.timestamp }) }
+        groups.forEach { group ->
+            items.addAll(group.sortedWith(
+                compareByDescending<NoticeItem> { it.queuePriority() }
+                    .thenByDescending { it.timestamp }
+            ))
+        }
     }
 
     private fun clampIndexLocked() {
