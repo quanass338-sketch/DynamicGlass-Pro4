@@ -180,10 +180,15 @@ class IslandView(context: Context) : View(context) {
     private var lastSpecialIdentity: String? = null
     private var specialMotionGeneration = 0L
     private var liveActivityTransitionGeneration = 0L
+    private var lastCollapsedNoticeKey: String? = null
+    private var notificationIconProgress = 1f
+    private var notificationIconAnimator: ValueAnimator? = null
+    private var notificationIconGeneration = 0L
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
             syncAlbumArtTransition()
+            syncNotificationIconAnimation()
             syncLiveActivityTransition()
             syncLiveActivityStageTransition()
             syncSpecialAnimation()
@@ -307,6 +312,7 @@ class IslandView(context: Context) : View(context) {
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
         callStateListener()
+        syncNotificationIconAnimation()
         syncSpecialAnimation()
         syncLiveActivityTransition()
         syncLiveActivityStageTransition()
@@ -338,6 +344,9 @@ class IslandView(context: Context) : View(context) {
         noticePageAnimator?.cancel()
         noticePageAnimator = null
         albumArtTransitionAnimator?.cancel()
+        notificationIconGeneration++
+        notificationIconAnimator?.cancel()
+        notificationIconAnimator = null
         liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
         liveActivityTransitionAnimator = null
@@ -361,6 +370,9 @@ class IslandView(context: Context) : View(context) {
         isPaused = true
         animationController.stopAll()
         handler.removeCallbacks(animRunnable)
+        notificationIconGeneration++
+        notificationIconAnimator?.cancel()
+        notificationIconAnimator = null
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
@@ -597,7 +609,9 @@ class IslandView(context: Context) : View(context) {
         // A small live indicator replaces the old centered product-name label.
         val centerY = height / 2f
         val primaryActivity = IslandActivityScheduler.primaryActivity()
-        if (primaryActivity == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
+        if (primaryActivity == IslandActivityScheduler.Activity.NOTIFICATION && notice?.appIcon != null) {
+            drawCollapsedNotificationIcon(canvas, notice.appIcon!!, centerY)
+        } else if (primaryActivity == IslandActivityScheduler.Activity.PLAYING_MEDIA) {
             for (i in 0..3) {
                 val barHeight = dp(5f + ((i + 1) * 2f * (0.5f + 0.5f * sin(phase + i).toDouble())).toFloat())
                 val x = dp(15f + i * 4f)
@@ -642,6 +656,47 @@ class IslandView(context: Context) : View(context) {
         // No decorative status dot: app/activity indicators must be meaningful icons.
     }
 
+
+    private fun drawCollapsedNotificationIcon(canvas: Canvas, bitmap: android.graphics.Bitmap, centerY: Float) {
+        if (bitmap.isRecycled) return
+        val progress = notificationIconProgress.coerceIn(0f, 1f)
+        val size = dp(17f) * (0.78f + 0.22f * progress)
+        val centerX = dp(21f)
+        val rect = RectF(centerX - size / 2f, centerY - size / 2f, centerX + size / 2f, centerY + size / 2f)
+        val previousAlpha = albumArtPaint.alpha
+        albumArtPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(bitmap, null, rect, albumArtPaint)
+        albumArtPaint.alpha = previousAlpha
+    }
+
+    /** Animate only when a different notification becomes the collapsed island's primary item. */
+    private fun syncNotificationIconAnimation() {
+        val notice = NotificationStore.getCurrent()
+        val key = if (IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION) {
+            notice?.key
+        } else null
+        if (key == lastCollapsedNoticeKey) return
+        lastCollapsedNoticeKey = key
+        notificationIconAnimator?.cancel()
+        val generation = ++notificationIconGeneration
+        if (key == null || !isAttachedToWindow || isPaused) {
+            notificationIconProgress = 1f
+            notificationIconAnimator = null
+            invalidate()
+            return
+        }
+        notificationIconProgress = 0f
+        notificationIconAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                if (generation != notificationIconGeneration) return@addUpdateListener
+                notificationIconProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
 
     private fun syncLiveActivityTransition() {
         val snapshot = LiveActivityStore.snapshot()
