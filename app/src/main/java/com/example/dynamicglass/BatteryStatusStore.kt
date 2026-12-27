@@ -120,6 +120,7 @@ internal fun hasMeaningfulBatteryChange(previous: BatterySnapshot, next: Battery
     }
 
     return previous.levelPercent != next.levelPercent ||
+        previous.status != next.status ||
         previous.charging != next.charging ||
         previous.plugged != next.plugged ||
         floatChanged(previous.temperatureC, next.temperatureC, 0.5f) ||

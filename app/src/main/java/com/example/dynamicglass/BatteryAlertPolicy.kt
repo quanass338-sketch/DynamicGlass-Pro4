@@ -21,8 +21,10 @@ object BatteryAlertPolicy {
         val threshold = lowThreshold.coerceIn(5, 50)
         return buildList {
             val enteredLowState = previous.levelPercent > threshold && next.levelPercent <= threshold
-            val unpluggedIntoLowState = previous.charging && !next.charging && next.levelPercent <= threshold
-            if (lowEnabled && !next.charging && (enteredLowState || unpluggedIntoLowState)) {
+            val unpluggedIntoLowState = previous.pluggedIn && !next.pluggedIn &&
+                next.levelPercent <= threshold
+            // A protected/paused battery is still physically connected to power.
+            if (lowEnabled && !next.pluggedIn && (enteredLowState || unpluggedIntoLowState)) {
                 add(Alert.LOW_BATTERY)
             }
             if (fullEnabled && next.fullyCharged && !previous.fullyCharged) {

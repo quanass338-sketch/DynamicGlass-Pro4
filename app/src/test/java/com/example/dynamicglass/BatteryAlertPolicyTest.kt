@@ -28,6 +28,13 @@ class BatteryAlertPolicyTest {
         )
     }
 
+    @Test fun protectedChargingDoesNotTriggerLowBatteryAlert() {
+        assertEquals(
+            emptyList<BatteryAlertPolicy.Alert>(),
+            BatteryAlertPolicy.evaluate(snapshot(21, false, 4), snapshot(20, false, 4), true, false)
+        )
+    }
+
     @Test fun fullAlertRequiresEnabledChargingTransitionToFull() {
         assertEquals(
             listOf(BatteryAlertPolicy.Alert.FULLY_CHARGED),
