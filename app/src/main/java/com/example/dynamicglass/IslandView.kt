@@ -23,6 +23,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.util.Log
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Toast
 import android.widget.EditText
 import android.text.InputType
@@ -184,6 +185,11 @@ class IslandView(context: Context) : View(context) {
     private var notificationIconProgress = 1f
     private var notificationIconAnimator: ValueAnimator? = null
     private var notificationIconGeneration = 0L
+    private val notificationRipplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.4f)
+    }
     private var lastBatteryPluggedIn: Boolean? = null
     private var batteryTransitionProgress = 1f
     private var batteryTransition: BatteryTransitionPolicy.Transition? = null
@@ -686,8 +692,21 @@ class IslandView(context: Context) : View(context) {
     private fun drawCollapsedNotificationIcon(canvas: Canvas, bitmap: android.graphics.Bitmap, centerY: Float) {
         if (bitmap.isRecycled) return
         val progress = notificationIconProgress.coerceIn(0f, 1f)
-        val size = dp(17f) * (0.78f + 0.22f * progress)
         val centerX = dp(21f)
+        // A short expanding ring marks a newly arrived notification without
+        // adding a permanent dot or starting a background animation loop.
+        if (progress < 1f) {
+            val previousAlpha = notificationRipplePaint.alpha
+            val previousStroke = notificationRipplePaint.strokeWidth
+            notificationRipplePaint.alpha = ((1f - progress) * 190f).toInt().coerceIn(0, 190)
+            notificationRipplePaint.strokeWidth = dp(1.4f)
+            val radius = dp(8f + 13f * progress)
+            canvas.drawCircle(centerX, centerY, radius, notificationRipplePaint)
+            notificationRipplePaint.alpha = previousAlpha
+            notificationRipplePaint.strokeWidth = previousStroke
+        }
+        val pop = (0.72f + 0.28f * progress).coerceIn(0.72f, 1f)
+        val size = dp(17f) * pop
         val rect = RectF(centerX - size / 2f, centerY - size / 2f, centerX + size / 2f, centerY + size / 2f)
         val previousAlpha = albumArtPaint.alpha
         albumArtPaint.alpha = (255f * progress).toInt().coerceIn(0, 255)
@@ -713,11 +732,11 @@ class IslandView(context: Context) : View(context) {
         }
         notificationIconProgress = 0f
         notificationIconAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260L
-            interpolator = DecelerateInterpolator()
+            duration = 420L
+            interpolator = OvershootInterpolator(1.35f)
             addUpdateListener {
                 if (generation != notificationIconGeneration) return@addUpdateListener
-                notificationIconProgress = it.animatedValue as Float
+                notificationIconProgress = (it.animatedValue as Float).coerceIn(0f, 1f)
                 invalidate()
             }
             start()
