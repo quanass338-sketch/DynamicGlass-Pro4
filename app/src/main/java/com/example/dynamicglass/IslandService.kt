@@ -236,7 +236,10 @@ class IslandService : Service() {
         val bottom = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
             .getBoolean("bottom_position", false)
         val targetGravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-        val targetY = if (bottom) dp(28) else resolveTopCutoutOffset(view)
+        // Keep the island below the status-bar content. Aligning the capsule
+        // directly over the camera cutout causes it to collide with clock and
+        // system indicators on compact Samsung status bars.
+        val targetY = if (bottom) dp(28) else resolveTopSafeOffset(view)
         if (params.gravity != targetGravity || params.y != targetY) {
             params.gravity = targetGravity
             params.y = targetY
@@ -246,6 +249,27 @@ class IslandService : Service() {
                 scheduleOverlayRecovery()
             }
         }
+    }
+
+    /**
+     * Place the capsule below the system status bar so it never covers the
+     * clock, notification icons, connectivity indicators, or battery status.
+     * The camera cutout is no longer used as the vertical anchor in this mode.
+     */
+    private fun resolveTopSafeOffset(view: View): Int {
+        val statusBarInset = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                windowManager?.currentWindowMetrics?.windowInsets
+                    ?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+            } else {
+                @Suppress("DEPRECATION")
+                view.rootWindowInsets?.stableInsetTop ?: 0
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read status bar inset", e)
+            0
+        }
+        return statusBarInset + dp(6)
     }
 
     /**
