@@ -158,6 +158,7 @@ class IslandView(context: Context) : View(context) {
     private val mediaSeekThrottle = MediaSeekThrottle()
     private var transitionIncomingKey: String? = null
     private var observedPrimaryActivity = IslandActivityScheduler.primaryActivity()
+    private var observedNoticeSnapshot: NoticeItem? = NotificationStore.getCurrent()
     private var outgoingActivityLabel: String? = null
     private var activityTransitionProgress = 1f
     private var activityTransitionAnimator: ValueAnimator? = null
@@ -173,6 +174,11 @@ class IslandView(context: Context) : View(context) {
                 resetMediaSeekGesture()
             }
             val currentNotice = NotificationStore.queueSnapshot().current
+            val previousNotice = observedNoticeSnapshot
+            if (currentNotice?.key != previousNotice?.key) {
+                observedNoticeSnapshot = currentNotice
+                if (currentNotice != null) animateNotificationArrival(previousNotice, currentNotice)
+            }
 
             // Detail mode belongs to one notification only. Close it when that
             // item is replaced/removed, becomes an OTP, or a timer takes priority.
@@ -1262,6 +1268,44 @@ class IslandView(context: Context) : View(context) {
                     if (expansionAnimator === this@apply) {
                         expansionAnimator = null
                     }
+                }
+            })
+            start()
+        }
+    }
+
+    /** Animate a newly posted notification into the island without requiring manual paging. */
+    private fun animateNotificationArrival(previous: NoticeItem?, incoming: NoticeItem) {
+        val oldAnimator = noticeTransitionAnimator
+        noticeTransitionAnimator = null
+        oldAnimator?.cancel()
+        outgoingNotice = previous
+        transitionIncomingKey = incoming.key
+        noticeTransitionProgress = 0f
+        noticeTransitionX = dp(18f)
+        noticeTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                if (noticeTransitionAnimator === this@apply) {
+                    noticeTransitionProgress = animator.animatedValue as Float
+                    noticeTransitionX = dp(18f) * (1f - noticeTransitionProgress)
+                    invalidate()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (noticeTransitionAnimator === this@apply) {
+                        noticeTransitionAnimator = null
+                        outgoingNotice = null
+                        transitionIncomingKey = null
+                        noticeTransitionProgress = 1f
+                        noticeTransitionX = 0f
+                        invalidate()
+                    }
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (noticeTransitionAnimator === this@apply) noticeTransitionAnimator = null
                 }
             })
             start()
