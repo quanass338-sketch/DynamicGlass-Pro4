@@ -1,12 +1,14 @@
 package com.example.dynamicglass
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -270,7 +272,17 @@ class NotificationAccessService : NotificationListenerService() {
             appIcon = appIcon,
             packageName = sbn.packageName,
             contentIntent = notification.contentIntent,
-            priority = notification.priority
+            // Android O+ channel importance is the user's effective notification
+            // priority. Fall back to the legacy per-notification value when the
+            // channel is unavailable or this device is running an older API.
+            priority = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                    ?.getNotificationChannel(notification.channelId)
+                    ?.importance
+                    ?: notification.priority
+            } else {
+                notification.priority
+            }
         )
     }
 
