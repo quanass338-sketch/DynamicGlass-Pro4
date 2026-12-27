@@ -127,7 +127,7 @@ object NotificationStore {
             while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
-            clampIndexLocked()
+            normalizeSelectionLocked()
         }
         notifyListeners()
     }
@@ -139,7 +139,7 @@ object NotificationStore {
             val index = currentIndex.coerceIn(0, items.lastIndex)
             val item = items.removeAt(index)
             recentlyDismissed = item
-            clampIndexLocked()
+            normalizeSelectionLocked()
             item
         }
         if (removed != null) notifyListeners()
@@ -165,7 +165,7 @@ object NotificationStore {
             }
             val restoredIndex = items.indexOfFirst { it.key == item.key }.takeIf { it >= 0 }
             currentIndex = selectedIndex ?: restoredIndex ?: previousIndex
-            clampIndexLocked()
+            normalizeSelectionLocked()
             true
         }
         if (restored) notifyListeners()
@@ -190,7 +190,7 @@ object NotificationStore {
                 currentIndex = selectedKey?.let { selected ->
                     items.indexOfFirst { it.key == selected }.takeIf { it >= 0 }
                 } ?: previousIndex
-                clampIndexLocked()
+                normalizeSelectionLocked()
             }
 
             removedFromQueue || clearedUndo
@@ -250,7 +250,7 @@ object NotificationStore {
             } else {
                 currentIndex = 0
             }
-            clampIndexLocked()
+            normalizeSelectionLocked()
             true
         }
         if (changed) notifyListeners()
@@ -391,9 +391,24 @@ object NotificationStore {
             sortGroupedLocked()
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
-            clampIndexLocked()
+            normalizeSelectionLocked()
         }
         notifyListeners()
+    }
+
+    /** Keeps a filtered view attached to a real notification group after queue mutations. */
+    private fun normalizeSelectionLocked() {
+        val selected = selectedGroupPackage
+        if (selected != null) {
+            val firstInGroup = items.indexOfFirst { groupKey(it) == selected }
+            if (firstInGroup < 0) {
+                selectedGroupPackage = null
+                currentIndex = 0
+            } else if (items.getOrNull(currentIndex)?.let { groupKey(it) } != selected) {
+                currentIndex = firstInGroup
+            }
+        }
+        clampIndexLocked()
     }
 
     private fun visibleItemsLocked(): List<NoticeItem> =

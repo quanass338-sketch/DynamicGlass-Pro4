@@ -106,6 +106,40 @@ class NotificationStoreTest {
         assertEquals(5, NotificationStore.getCount())
     }
 
+
+    @Test
+    fun removingLastNoticeInSelectedAppGroupReturnsToAllApps() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 300L, packageName = "chat"),
+                notice("mail-1", timestamp = 200L, packageName = "mail")
+            )
+        )
+        NotificationStore.cycleGroupFilter()
+        assertEquals("chat", NotificationStore.selectedGroup())
+        NotificationStore.removeByKey("chat-1")
+        assertNull(NotificationStore.selectedGroup())
+        assertEquals(1, NotificationStore.getCount())
+        assertEquals("mail-1", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
+    fun dismissingSelectedNoticeKeepsAppGroupFilterOnRemainingItems() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 300L, packageName = "chat"),
+                notice("chat-2", timestamp = 200L, packageName = "chat"),
+                notice("mail-1", timestamp = 100L, packageName = "mail")
+            )
+        )
+        NotificationStore.cycleGroupFilter()
+        assertEquals("chat", NotificationStore.selectedGroup())
+        assertTrue(NotificationStore.dismissCurrent())
+        assertEquals("chat", NotificationStore.selectedGroup())
+        assertEquals(1, NotificationStore.getCount())
+        assertEquals("chat-2", NotificationStore.getCurrent()?.key)
+    }
+
     @Test
     fun appGroupPagingNeverLeaksNotificationsFromAnotherPackage() {
         NotificationStore.replaceAll(
