@@ -701,6 +701,11 @@ class IslandView(context: Context) : View(context) {
         if (bitmap.isRecycled) return
         val progress = notificationIconProgress.coerceIn(0f, 1f)
         val centerX = dp(21f)
+        // Play the packaged family-specific vector once on notification entry,
+        // then return to the real app icon for the rest of the notification lifetime.
+        if (progress < 1f && animationController.drawNotification(
+                canvas, notificationAnimationKind, centerX, centerY, dp(18f).toInt()
+            )) return
         val eased = (progress * progress * (3f - 2f * progress)).coerceIn(0f, 1f)
         val iconOffsetX = if (notificationAnimationKind == NotificationAnimationKind.RIDE) -dp(12f) * (1f - eased) else 0f
         val iconOffsetY = when (notificationAnimationKind) {
@@ -743,18 +748,24 @@ class IslandView(context: Context) : View(context) {
 
     /** Animate only when the primary notice identity or its resolved type changes. */
     private fun syncNotificationIconAnimation() {
-        val notice = NotificationStore.getCurrent()
+        val notice = NotificationStore.queueSnapshot().current
         val isPrimaryNotice = IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION
         val key = if (isPrimaryNotice) notice?.key else null
         val kind = if (key != null && notice != null) {
             NotificationAnimationPolicy.resolve(notice.packageName, notice.notificationCategory)
         } else NotificationAnimationKind.GENERIC
         val identity = key?.let { it + "|" + kind.name }
+        notificationAnimationKind = kind
+        animationController.syncNotification(
+            kind = kind,
+            active = key != null && !expanded,
+            attached = isAttachedToWindow,
+            paused = isPaused
+        )
         if (identity == lastCollapsedNoticeKey) return
         lastCollapsedNoticeKey = identity
         notificationIconAnimator?.cancel()
         val generation = ++notificationIconGeneration
-        notificationAnimationKind = kind
         if (key == null || !isAttachedToWindow || isPaused) {
             notificationIconProgress = 1f
             notificationIconAnimator = null

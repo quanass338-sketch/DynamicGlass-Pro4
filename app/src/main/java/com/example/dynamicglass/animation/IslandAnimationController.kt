@@ -14,7 +14,7 @@ import com.example.dynamicglass.NotificationAnimationKind
  * state so detached/paused overlays do not keep drawable animators running.
  */
 class IslandAnimationController(
-    context: Context,
+    private val appContext: Context,
     private val host: View
 ) {
     private val callPulse: AnimatedVectorDrawable? by lazy {
@@ -33,7 +33,7 @@ class IslandAnimationController(
     private val navigationMotion: AnimatedVectorDrawable? by lazy { load(R.drawable.dg_avd_navigation_motion) }
 
     private fun load(resourceId: Int): AnimatedVectorDrawable? =
-        (context.getDrawable(resourceId) as? AnimatedVectorDrawable)?.also { it.callback = host }
+        (appContext.getDrawable(resourceId) as? AnimatedVectorDrawable)?.also { it.callback = host }
 
     fun sync(callRinging: Boolean, otpActive: Boolean, attached: Boolean, paused: Boolean) {
         syncDrawable(callPulse, callRinging && attached && !paused)
