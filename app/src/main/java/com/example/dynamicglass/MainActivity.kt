@@ -14,21 +14,17 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import android.text.InputType
 import android.widget.Toast
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE) }
     private val uiHandler = Handler(Looper.getMainLooper())
     private var statusLabel: TextView? = null
-    private var themeHeaderLabel: TextView? = null
     private var positionButton: Button? = null
-    private val themeButtons = mutableMapOf<GlassTheme, Button>()
     private var startVerifyAttempts = 0
     private val maxStartVerifyAttempts = 5
     private val startVerifyIntervalMs = 400L
@@ -58,7 +54,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        TimerStore.initialize(this)
         buildScreenOnce()
         updateStatusViews()
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -144,8 +139,6 @@ class MainActivity : Activity() {
             // reader are both ready; do not show a fully-ready state prematurely.
             setTextColor(if (running && noticeEnabled && noticeConnected) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
-        themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
-        themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
         positionButton?.text = if (isBottom) "当前位置：底部（点击切到顶部）" else "当前位置：顶部（点击切到底部）"
     }
 
@@ -177,7 +170,7 @@ class MainActivity : Activity() {
 
         val deviceSubtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
         addFull(label("DynamicGlass Pro 5.0", 24f))
-        addFull(label("$deviceSubtitle · 玻璃拟态灵动岛", 13f, 0xFF9FB8D8.toInt()))
+        addFull(label("$deviceSubtitle · 纯黑哑光灵动岛", 13f, 0xFF9FB8D8.toInt()))
         addFull(label("运行与权限状态", 17f))
         statusLabel = label("", 12f, 0xFFFFB74D.toInt()).also(::addFull)
 
@@ -208,7 +201,6 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "启动失败：${e.message}", Toast.LENGTH_LONG).show()
             }
         })
-        addFull(button("设置倒计时") { showTimerSetupDialog() })
         addFull(button("停止灵动岛服务") {
             uiHandler.removeCallbacks(verifyStartRunnable)
             startVerifyAttempts = 0
@@ -216,19 +208,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, "已请求停止灵动岛服务", Toast.LENGTH_SHORT).show()
             scheduleStatusRefresh(250L)
         })
-
-        themeHeaderLabel = label("", 17f).also(::addFull)
-        themeButtons.clear()
-        GlassTheme.entries.forEach { theme ->
-            val btn = button(theme.displayName) {
-                GlassTheme.setCurrent(this, theme)
-                notifyServiceRefresh()
-                Toast.makeText(this, "已切换为：${theme.displayName}", Toast.LENGTH_SHORT).show()
-                updateStatusViews()
-            }
-            themeButtons[theme] = btn
-            addFull(btn)
-        }
 
         addFull(label("外观与位置", 17f))
         addFull(label("胶囊收起宽度 (dp)"))
@@ -293,31 +272,6 @@ class MainActivity : Activity() {
             .setView(scroll).setNegativeButton("取消", null)
             .setNeutralButton("全选") { _, _ -> ActivityAppAllowlist.saveSelected(this, apps.map { it.packageName }.toSet()); Toast.makeText(this, "已选择列表中的全部应用", Toast.LENGTH_SHORT).show() }
             .setPositiveButton("保存") { _, _ -> ActivityAppAllowlist.saveSelected(this, selected); Toast.makeText(this, "白名单已保存。请在无障碍设置中手动开启服务。", Toast.LENGTH_LONG).show(); updateStatusViews() }.show()
-    }
-    private fun showTimerSetupDialog() {
-        val input = EditText(this).apply {
-            hint = "分钟（1–1440）"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("5")
-            selectAll()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("设置灵动岛倒计时")
-            .setMessage("计时器会在灵动岛中持续显示。")
-            .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("开始") { _, _ ->
-                val minutes = input.text?.toString()?.toLongOrNull()
-                if (minutes == null || minutes !in 1L..1440L) {
-                    Toast.makeText(this, "请输入 1–1440 分钟", Toast.LENGTH_SHORT).show()
-                } else {
-                    TimerStore.setDuration(minutes * 60_000L)
-                    TimerStore.start()
-                    notifyServiceRefresh()
-                    Toast.makeText(this, "倒计时已启动", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .show()
     }
 
     private fun addSeek(root: LinearLayout, key: String, default: Int, min: Int, max: Int) {
