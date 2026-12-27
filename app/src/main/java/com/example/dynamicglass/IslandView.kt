@@ -366,6 +366,8 @@ class IslandView(context: Context) : View(context) {
         notificationIconGeneration++
         notificationIconAnimator?.cancel()
         notificationIconAnimator = null
+        notificationIconProgress = 1f
+        lastCollapsedNoticeKey = null
         liveActivityTransitionGeneration++
         liveActivityTransitionAnimator?.cancel()
         liveActivityTransitionAnimator = null
@@ -396,6 +398,8 @@ class IslandView(context: Context) : View(context) {
         notificationIconGeneration++
         notificationIconAnimator?.cancel()
         notificationIconAnimator = null
+        notificationIconProgress = 1f
+        lastCollapsedNoticeKey = null
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
@@ -416,6 +420,7 @@ class IslandView(context: Context) : View(context) {
     fun resumeAnimation() {
         if (!isPaused) return
         isPaused = false
+        syncNotificationIconAnimation()
         syncSpecialAnimation()
         syncCallPulseAnimation()
         syncOtpPulseAnimation()
