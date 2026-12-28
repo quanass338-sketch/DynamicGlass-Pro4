@@ -17,8 +17,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** User-enabled activity reader and accessibility-overlay host. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
     private val attachHandler = Handler(Looper.getMainLooper())
-    private var attachRetryIndex = 0
-    private val attachRetryDelaysMs = longArrayOf(250L, 700L, 1_600L, 3_200L)
+    private val attachRetryPolicy = IslandAttachRetryPolicy()
     private val attachRetryRunnable = Runnable {
         if (IslandService.isRunning) attachIslandWindow()
     }
@@ -33,7 +32,7 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
         try {
             AccessibilityIslandWindow.attach(this)
             attachHandler.removeCallbacks(attachRetryRunnable)
-            attachRetryIndex = 0
+            attachRetryPolicy.reset()
             IslandService.onAccessibilityWindowAttached(AccessibilityIslandWindow.view)
         } catch (error: Exception) {
             Log.e("DynamicGlass-A11y", "Unable to attach accessibility island window", error)
@@ -47,9 +46,9 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
      * later screen lifecycle events remain the fallback after this short window.
      */
     private fun scheduleAttachRetry() {
-        if (!IslandService.isRunning || attachRetryIndex >= attachRetryDelaysMs.size) return
+        if (!IslandService.isRunning) return
+        val delay = attachRetryPolicy.nextDelayMs() ?: return
         attachHandler.removeCallbacks(attachRetryRunnable)
-        val delay = attachRetryDelaysMs[attachRetryIndex++]
         attachHandler.postDelayed(attachRetryRunnable, delay)
     }
 
@@ -100,7 +99,7 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         attachHandler.removeCallbacks(attachRetryRunnable)
-        attachRetryIndex = 0
+        attachRetryPolicy.reset()
         AccessibilityIslandWindow.detach()
         IslandService.stopForAccessibilityUnavailable()
         LiveActivityStore.clear()
