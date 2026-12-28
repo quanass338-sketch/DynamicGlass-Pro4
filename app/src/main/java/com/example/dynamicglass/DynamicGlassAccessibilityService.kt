@@ -155,7 +155,7 @@ object LiveActivityStore {
     fun addListener(listener: () -> Unit) { listeners.addIfAbsent(listener) }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
 
-    fun dispatch(event: ActivityEvent) {
+    internal fun dispatch(event: ActivityEvent) {
         val changed: Boolean
         synchronized(lock) {
             val previous = reducerState
