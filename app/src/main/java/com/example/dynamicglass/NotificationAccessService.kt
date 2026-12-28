@@ -79,17 +79,35 @@ class NotificationAccessService : NotificationListenerService() {
                 val autoExpandPrefs = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
                 val autoExpandPackages = autoExpandPrefs
                     .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
-                if (autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true) &&
-                    item.packageName in autoExpandPackages) {
+                val enabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
+                // Keep notifications in the queue while locked or asleep, but do not
+                // open the island over the keyguard or a sleeping display.
+                if (NotificationAutoExpandPolicy.shouldAutoExpand(
+                        enabled = enabled,
+                        selectedApp = item.packageName in autoExpandPackages,
+                        isNewNotification = true,
+                        isKeyguardLocked = isKeyguardLockedNow(),
+                        isInteractive = isDisplayInteractive()
+                    )) {
                     mainHandler.post {
-                        // Recheck preferences at dispatch time so disabling auto-expand
-                        // takes effect immediately, even for a callback already queued.
+                        // Recheck all policy inputs at dispatch time: the user may
+                        // lock the phone or turn the display off after this callback
+                        // was queued.
                         val stillEnabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
                         val stillSelected = item.packageName in autoExpandPrefs
                             .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
                         val current = NotificationStore.getCurrent()
-                        if (stillEnabled && stillSelected && current?.key == item.key &&
-                            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION) {
+                        val isPrimaryNotification =
+                            current?.key == item.key &&
+                            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION
+                        if (NotificationAutoExpandPolicy.shouldAutoExpand(
+                                enabled = stillEnabled,
+                                selectedApp = stillSelected,
+                                isNewNotification = true,
+                                isKeyguardLocked = isKeyguardLockedNow(),
+                                isInteractive = isDisplayInteractive(),
+                                currentIsPrimaryNotification = isPrimaryNotification
+                            )) {
                             AccessibilityIslandWindow.view?.expandForSelectedNotification()
                         }
                     }
@@ -119,6 +137,14 @@ class NotificationAccessService : NotificationListenerService() {
         }
         super.onDestroy()
     }
+
+    private fun isKeyguardLockedNow(): Boolean =
+        (getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)
+            ?.isKeyguardLocked ?: true
+
+    private fun isDisplayInteractive(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)
+            ?.isInteractive ?: false
 
     private fun refreshMediaController() {
         val requestState = synchronized(lifecycleLock) {
