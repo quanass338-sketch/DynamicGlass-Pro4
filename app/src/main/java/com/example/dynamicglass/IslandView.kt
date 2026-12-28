@@ -62,6 +62,11 @@ class IslandView(context: Context) : View(context) {
     private var noticePageDirection = 1f
     private var noticeDetailOffset = 0
     private var noticeDetailKey: String? = null
+    private var inlineReplyDialog: AlertDialog? = null
+    private var inlineReplyNoticeKey: String? = null
+    private var inlineReplyNoticeTimestamp: Long? = null
+    private var inlineReplyActionIndex: Int? = null
+    private var inlineReplyPendingIntent: android.app.PendingIntent? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -204,6 +209,15 @@ class IslandView(context: Context) : View(context) {
                 resetMediaSeekGesture()
             }
             val currentNotice = NotificationStore.queueSnapshot().current
+            val replyDialog = inlineReplyDialog
+            if (replyDialog != null) {
+                val replyAction = inlineReplyActionIndex?.let { currentNotice?.actions?.getOrNull(it) }
+                if (currentNotice?.key != inlineReplyNoticeKey ||
+                    currentNotice.timestamp != inlineReplyNoticeTimestamp ||
+                    replyAction?.pendingIntent != inlineReplyPendingIntent) {
+                    dismissInlineReplyDialog()
+                }
+            }
             val previousNotice = observedNoticeSnapshot
             if (currentNotice?.key != previousNotice?.key) {
                 observedNoticeSnapshot = currentNotice
@@ -335,6 +349,7 @@ class IslandView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        dismissInlineReplyDialog()
         NotificationStore.removeListener(stateUpdateListener)
         MediaBridge.removeListener(stateUpdateListener)
         BatteryStatusStore.removeListener(stateUpdateListener)
@@ -2402,6 +2417,42 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun dismissInlineReplyDialog() {
+        val dialog = inlineReplyDialog
+        inlineReplyDialog = null
+        inlineReplyNoticeKey = null
+        inlineReplyNoticeTimestamp = null
+        inlineReplyActionIndex = null
+        inlineReplyPendingIntent = null
+        dialog?.dismiss()
+    }
+
+    private fun showTrackedInlineReplyDialog(
+        dialog: AlertDialog,
+        action: NoticeAction,
+        noticeKey: String,
+        noticeTimestamp: Long,
+        actionIndex: Int
+    ) {
+        dismissInlineReplyDialog()
+        inlineReplyDialog = dialog
+        inlineReplyNoticeKey = noticeKey
+        inlineReplyNoticeTimestamp = noticeTimestamp
+        inlineReplyActionIndex = actionIndex
+        inlineReplyPendingIntent = action.pendingIntent
+        dialog.setOnDismissListener {
+            if (inlineReplyDialog === dialog) {
+                inlineReplyDialog = null
+                inlineReplyNoticeKey = null
+                inlineReplyNoticeTimestamp = null
+                inlineReplyActionIndex = null
+                inlineReplyPendingIntent = null
+            }
+        }
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+        dialog.show()
+    }
+
     private fun showInlineReply(
         action: NoticeAction,
         noticeKey: String,
@@ -2418,8 +2469,12 @@ class IslandView(context: Context) : View(context) {
                 }
                 .setNegativeButton("取消", null)
                 .create()
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-            dialog.show()
+            showTrackedInlineReplyDialog(dialog, action, noticeKey, noticeTimestamp, actionIndex)
+            return
+        }
+
+        if (!remoteInput.allowFreeFormInput) {
+            Toast.makeText(context, "此通知不支持文本回复", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -2435,7 +2490,6 @@ class IslandView(context: Context) : View(context) {
             .setNegativeButton("取消", null)
             .setPositiveButton("发送", null)
             .create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = input.text?.toString()?.trim().orEmpty()
@@ -2447,7 +2501,7 @@ class IslandView(context: Context) : View(context) {
                 }
             }
         }
-        dialog.show()
+        showTrackedInlineReplyDialog(dialog, action, noticeKey, noticeTimestamp, actionIndex)
     }
 
     private fun sendRemoteReply(
