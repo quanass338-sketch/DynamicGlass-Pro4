@@ -61,5 +61,10 @@ object IslandActivityScheduler {
     internal fun usesMediaShowcase(activity: Activity): Boolean =
         activity == Activity.PLAYING_MEDIA || activity == Activity.PAUSED_MEDIA
 
+
+    /** Current live-activity candidates for the independent main/secondary activity slots. */
+    fun liveActivitySlots(): LiveActivitySlots =
+        LiveActivitySlotScheduler.resolve(LiveActivityStore.snapshots())
+
     fun isCallDominant(): Boolean = primaryActivity() == Activity.CALL
 }

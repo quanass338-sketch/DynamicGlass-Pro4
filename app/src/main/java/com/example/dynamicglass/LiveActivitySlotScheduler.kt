@@ -1,0 +1,27 @@
+package com.example.dynamicglass
+
+/**
+ * Assigns up to two provider activities to independent presentation slots.
+ *
+ * LiveActivityStore already orders snapshots by foreground match, lifecycle
+ * status, and recency. Keep that ordering and never manufacture session IDs.
+ * The current accessibility contract permits at most one activity per provider.
+ */
+internal data class LiveActivitySlots(
+    val primary: LiveActivityStore.Snapshot? = null,
+    val secondary: LiveActivityStore.Snapshot? = null
+)
+
+internal object LiveActivitySlotScheduler {
+    const val MAX_VISIBLE_ACTIVITIES = 2
+
+    fun resolve(snapshots: List<LiveActivityStore.Snapshot>): LiveActivitySlots {
+        val distinct = snapshots
+            .distinctBy { it.activityId }
+            .take(MAX_VISIBLE_ACTIVITIES)
+        return LiveActivitySlots(
+            primary = distinct.getOrNull(0),
+            secondary = distinct.getOrNull(1)
+        )
+    }
+}

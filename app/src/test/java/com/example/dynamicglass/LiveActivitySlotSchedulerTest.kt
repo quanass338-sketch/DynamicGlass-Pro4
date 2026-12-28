@@ -1,0 +1,75 @@
+package com.example.dynamicglass
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LiveActivitySlotSchedulerTest {
+    private fun snapshot(
+        packageName: String,
+        activityId: String = packageName,
+        foreground: Boolean = false,
+        completed: Boolean = false
+    ) = LiveActivityStore.Snapshot(
+        packageName = packageName,
+        category = "实时活动",
+        text = "状态更新",
+        updatedAt = 1L,
+        isForegroundContext = foreground,
+        activityId = activityId,
+        isCompleted = completed
+    )
+
+    @Test
+    fun assignsFirstTwoCandidatesToIndependentSlots() {
+        val first = snapshot("provider.one", foreground = true)
+        val second = snapshot("provider.two")
+        val third = snapshot("provider.three")
+
+        val slots = LiveActivitySlotScheduler.resolve(listOf(first, second, third))
+
+        assertEquals(first, slots.primary)
+        assertEquals(second, slots.secondary)
+    }
+
+    @Test
+    fun emptyCollectionProducesEmptySlots() {
+        val slots = LiveActivitySlotScheduler.resolve(emptyList())
+
+        assertNull(slots.primary)
+        assertNull(slots.secondary)
+    }
+
+    @Test
+    fun oneActivityLeavesSecondarySlotEmpty() {
+        val only = snapshot("provider.one")
+
+        val slots = LiveActivitySlotScheduler.resolve(listOf(only))
+
+        assertEquals(only, slots.primary)
+        assertNull(slots.secondary)
+    }
+
+    @Test
+    fun duplicateActivityIdentityCannotOccupyBothSlots() {
+        val first = snapshot("provider.one", activityId = "same-session")
+        val duplicate = snapshot("provider.one", activityId = "same-session")
+        val next = snapshot("provider.two")
+
+        val slots = LiveActivitySlotScheduler.resolve(listOf(first, duplicate, next))
+
+        assertEquals(first, slots.primary)
+        assertEquals(next, slots.secondary)
+    }
+
+    @Test
+    fun slotCountNeverExceedsTwo() {
+        val candidates = (1..8).map { snapshot("provider.$it") }
+
+        val slots = LiveActivitySlotScheduler.resolve(candidates)
+
+        assertEquals(2, listOfNotNull(slots.primary, slots.secondary).size)
+        assertEquals(candidates[0], slots.primary)
+        assertEquals(candidates[1], slots.secondary)
+    }
+}
