@@ -37,6 +37,34 @@ class IslandTouchRoutingPolicyTest {
         assertFalse(IslandTouchRoutingPolicy.ownsDedicatedLiveActivityPanel(IslandActivityScheduler.Activity.NOTIFICATION))
     }
     @Test
+    fun notificationPreviewTargetsAreBlockedByTimerAndOtpPanels() {
+        assertTrue(IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.State.IDLE, null))
+        assertFalse(IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.State.IDLE, "482913"))
+        listOf(
+            TimerStore.State.RUNNING,
+            TimerStore.State.PAUSED,
+            TimerStore.State.FINISHED
+        ).forEach {
+            assertFalse("$it hides notification preview targets",
+                IslandTouchRoutingPolicy.allowsNotificationPreview(it, null))
+            assertFalse("$it hides notification preview targets even with OTP",
+                IslandTouchRoutingPolicy.allowsNotificationPreview(it, "482913"))
+        }
+    }
+
+    @Test
+    fun undoActionAndPageTargetsAreBlockedWhileTimerPanelIsVisible() {
+        assertTrue(IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.State.IDLE))
+        listOf(
+            TimerStore.State.RUNNING,
+            TimerStore.State.PAUSED,
+            TimerStore.State.FINISHED
+        ).forEach {
+            assertFalse("$it hides notice action targets", IslandTouchRoutingPolicy.allowsNoticeActions(it))
+        }
+    }
+
+    @Test
     fun otpCopyIsUnavailableWhenTimerPanelHidesOtpRow() {
         assertTrue(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.IDLE, "482913"))
         assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.RUNNING, "482913"))

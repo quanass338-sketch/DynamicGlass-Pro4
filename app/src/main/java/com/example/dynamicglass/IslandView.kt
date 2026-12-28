@@ -1991,23 +1991,33 @@ class IslandView(context: Context) : View(context) {
             otpRect.contains(x, y) && IslandTouchRoutingPolicy.showsOtpPanel(
                 TimerStore.state, NotificationStore.getCurrent()?.otpCode
             ) -> TouchTarget.OTP_COPY
-            undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
+            undoRect.contains(x, y) && NotificationStore.hasUndo() &&
+                IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.state) -> TouchTarget.UNDO_DISMISS
             groupPickerOpen &&
                 IslandTouchRoutingPolicy.ownsNotificationGroupPicker(primaryActivity) &&
                 groupPickerRowRects.any { it.contains(x, y) } -> TouchTarget.GROUP_PICKER_ROW
-            groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() -> TouchTarget.GROUP_FILTER
-            appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() -> TouchTarget.OPEN_NOTICE_APP
+            groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.GROUP_FILTER
+            appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.OPEN_NOTICE_APP
             currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
-                !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.CURRENT_NOTICE_CARD
+                !MediaBridge.hasActiveSession && !noticeDetailExpanded &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.CURRENT_NOTICE_CARD
             nextNoticeCardRect.contains(x, y) && NotificationStore.pageSnapshot().second != null &&
-                !MediaBridge.hasActiveSession && !noticeDetailExpanded -> TouchTarget.NEXT_NOTICE_CARD
-            noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null && TimerStore.state == TimerStore.State.IDLE && NotificationStore.getCurrent()?.otpCode == null -> TouchTarget.NOTICE_DETAIL
+                !MediaBridge.hasActiveSession && !noticeDetailExpanded &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.NEXT_NOTICE_CARD
+            noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.NOTICE_DETAIL
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_PREV
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() &&
+                IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.state) -> TouchTarget.NOTICE_PREV
             nextNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
-                NotificationStore.getCurrent()?.actions.isNullOrEmpty() -> TouchTarget.NOTICE_NEXT
-            firstActionRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true -> TouchTarget.ACTION_ONE
-            secondActionRect.contains(x, y) && !NotificationStore.hasUndo() && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 -> TouchTarget.ACTION_TWO
+                NotificationStore.getCurrent()?.actions.isNullOrEmpty() &&
+                IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.state) -> TouchTarget.NOTICE_NEXT
+            firstActionRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCurrent()?.actions?.isNotEmpty() == true &&
+                IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.state) -> TouchTarget.ACTION_ONE
+            secondActionRect.contains(x, y) && !NotificationStore.hasUndo() && (NotificationStore.getCurrent()?.actions?.size ?: 0) > 1 &&
+                IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.state) -> TouchTarget.ACTION_TWO
             capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
             else -> TouchTarget.NONE
         }
