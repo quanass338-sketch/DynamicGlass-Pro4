@@ -2704,10 +2704,10 @@ class IslandView(context: Context) : View(context) {
             return
         }
 
-        val validKeys = remoteInputs.map { it.resultKey }.toSet()
-        val acceptedValues = values.filter { (key, value) ->
-            key in validKeys && value.isNotEmpty()
-        }
+        val acceptedValues = NotificationReplyPayloadPolicy.acceptedValues(
+            validResultKeys = remoteInputs.map { it.resultKey }.toSet(),
+            values = values
+        )
         if (acceptedValues.isEmpty()) {
             Toast.makeText(context, "没有可发送的回复内容", Toast.LENGTH_SHORT).show()
             return
@@ -2721,7 +2721,7 @@ class IslandView(context: Context) : View(context) {
             RemoteInput.addResultsToIntent(remoteInputs.toTypedArray(), fillInIntent, results)
             action.pendingIntent.send(context, 0, fillInIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            Toast.makeText(context, "回复已发送", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "回复操作已提交，送达状态由原应用确认", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
         }
