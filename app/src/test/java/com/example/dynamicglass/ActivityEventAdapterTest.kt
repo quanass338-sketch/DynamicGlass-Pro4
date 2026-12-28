@@ -85,4 +85,34 @@ class ActivityEventAdapterTest {
         )
         assertEquals(320, event?.text?.length)
     }
+
+    @Test
+    fun windowStateRejectsMismatchedRootPackage() {
+        val event = ActivityEventAdapter.adapt(
+            kind = ActivityEventAdapter.Kind.WINDOW_STATE,
+            packageName = "com.example.maps",
+            category = null,
+            safeText = null,
+            eventTimeUptimeMs = 100L,
+            receivedAtUptimeMs = 110L,
+            receivedAtElapsedMs = 1_000L,
+            windowId = 4,
+            rootPackageName = "com.other.app"
+        )
+        assertNull(event)
+    }
+
+    @Test
+    fun lifecycleEventsCarryBothClockDomainsWithoutInventedPackage() {
+        val event = ActivityEventAdapter.lifecycle(
+            ActivityEventType.ACCESSIBILITY_DISCONNECTED,
+            receivedAtUptimeMs = 500L,
+            receivedAtElapsedMs = 2_000L
+        )
+        assertEquals(ActivityEventType.ACCESSIBILITY_DISCONNECTED, event.type)
+        assertEquals(500L, event.receivedAtUptimeMs)
+        assertEquals(2_000L, event.receivedAtElapsedMs)
+        assertNull(event.packageName)
+        assertNull(event.text)
+    }
 }

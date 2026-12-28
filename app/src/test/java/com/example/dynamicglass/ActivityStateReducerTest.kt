@@ -284,4 +284,71 @@ class ActivityStateReducerTest {
         assertEquals("新订单已接单", next.activity?.text)
         assertNull(next.activity?.completedAtElapsedMs)
     }
+    @Test
+    fun disconnectPreservesForegroundAndDuplicateDisconnectIsIdempotent() {
+        val foreground = ForegroundContext(
+            "com.example.maps", 3, 80L, 90L, ForegroundConfidence.HIGH
+        )
+        val initial = activeState().copy(
+            foregroundContext = foreground,
+            accessibilityConnected = true
+        )
+        val disconnected = ActivityStateReducer.reduce(
+            initial,
+            event(ActivityEventType.ACCESSIBILITY_DISCONNECTED,
+                packageName = null, category = null, text = null)
+        )
+        val duplicate = ActivityStateReducer.reduce(
+            disconnected,
+            event(ActivityEventType.ACCESSIBILITY_DISCONNECTED,
+                packageName = null, category = null, text = null,
+                eventTime = 120L, receivedUptime = 130L)
+        )
+        assertFalse(disconnected.accessibilityConnected)
+        assertEquals(initial.activity, disconnected.activity)
+        assertEquals(foreground, disconnected.foregroundContext)
+        assertEquals(disconnected, duplicate)
+    }
+
+    @Test
+    fun terminalSignalFromDifferentPackageCannotCompleteCurrentActivity() {
+        val initial = activeState()
+        val result = ActivityStateReducer.reduce(
+            initial,
+            event(ActivityEventType.ACTIVITY_TERMINAL,
+                packageName = "com.example.maps", category = null, text = "已到达",
+                eventTime = 120L, receivedUptime = 130L, terminal = true)
+        )
+        assertEquals(initial, result)
+    }
+
+    @Test
+    fun farFutureEventTimestampFallsBackToReceiveUptime() {
+        val result = ActivityStateReducer.reduce(
+            ActivityReducerState(),
+            event(ActivityEventType.NOTIFICATION,
+                eventTime = 5_000L, receivedUptime = 500L)
+        )
+        assertEquals(500L, result.activity?.lastEventUptimeMs)
+        assertEquals(
+            ActivityTimestampQuality.RECEIVE_TIME_FALLBACK,
+            result.activity?.timestampQuality
+        )
+    }
+
+    @Test
+    fun staleForegroundWindowEventCannotReplaceNewerContext() {
+        val newer = ForegroundContext(
+            "com.example.maps", 9, 300L, 310L, ForegroundConfidence.HIGH
+        )
+        val initial = ActivityReducerState(foregroundContext = newer)
+        val result = ActivityStateReducer.reduce(
+            initial,
+            event(ActivityEventType.WINDOW_STATE,
+                packageName = "com.example.delivery", category = null, text = null,
+                eventTime = 200L, receivedUptime = 320L)
+        )
+        assertSame(initial, result)
+    }
+
 }
