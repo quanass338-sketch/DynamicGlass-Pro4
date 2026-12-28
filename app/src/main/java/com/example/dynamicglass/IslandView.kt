@@ -2520,7 +2520,11 @@ class IslandView(context: Context) : View(context) {
             .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
             .distinctBy { it.resultKey }
         if (remoteInputs.isEmpty()) {
-            Toast.makeText(context, "此通知没有可用的回复输入", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                "此回复类型暂不支持（例如图片或附件回复）",
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
 
@@ -2633,18 +2637,26 @@ class IslandView(context: Context) : View(context) {
             } else {
                 val choices = remoteInput.choices.orEmpty().map { it.toString() }
                 if (choices.isEmpty()) return@forEachIndexed
+                // A Spinner selects its first row automatically. Add an explicit
+                // prompt so an untouched choice field is never submitted as a reply.
                 val spinner = Spinner(context).apply {
                     adapter = ArrayAdapter(
                         context,
                         android.R.layout.simple_spinner_item,
-                        choices
+                        listOf("请选择…") + choices
                     ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                    setSelection(0)
                 }
                 container.addView(spinner, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ))
-                resultReaders[remoteInput.resultKey] = { spinner.selectedItem?.toString().orEmpty() }
+                resultReaders[remoteInput.resultKey] = {
+                    NotificationReplyChoicePolicy.selectedChoice(
+                        spinner.selectedItemPosition,
+                        choices
+                    )
+                }
             }
         }
 
