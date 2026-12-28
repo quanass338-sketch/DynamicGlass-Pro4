@@ -395,8 +395,12 @@ class IslandService : Service() {
         val signature = "${snapshot.packageName}|${snapshot.category}|${snapshot.text}"
         if (signature == lastLiveUpdateSignature) return
 
+        // A Live Update belongs to the source activity app. Open that app when
+        // the user taps the lock-screen card; fall back to DynamicGlass only if
+        // Android cannot resolve a launcher activity for the source package.
+        val openIntent = LiveActivityIntentFactory.create(this, snapshot.packageName)
         val openApp = PendingIntent.getActivity(
-            this, LIVE_UPDATE_NOTIFICATION_ID, Intent(this, MainActivity::class.java),
+            this, LIVE_UPDATE_NOTIFICATION_ID, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = androidx.core.app.NotificationCompat.Builder(this, LIVE_UPDATE_CHANNEL_ID)
