@@ -159,7 +159,7 @@ class IslandView(context: Context) : View(context) {
     private var previousMediaArtist: String? = null
 
     private enum class TouchTarget {
-        NONE, CAPSULE, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
+        NONE, CAPSULE, OPEN_NOTICE_APP, NOTICE_DETAIL, MEDIA_PREV, MEDIA_PLAY, MEDIA_NEXT, MEDIA_SEEK, OTP_COPY, NOTICE_PREV, NOTICE_NEXT, ACTION_ONE, ACTION_TWO, UNDO_DISMISS, TIMER_TOGGLE, TIMER_RESET
     }
 
     private var pressedTarget = TouchTarget.NONE
@@ -1928,6 +1928,7 @@ class IslandView(context: Context) : View(context) {
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
+            appIconRect.contains(x, y) && NotificationStore.getCurrent() != null -> TouchTarget.OPEN_NOTICE_APP
             noticeDetailRect.contains(x, y) && NotificationStore.getCurrent() != null && TimerStore.state == TimerStore.State.IDLE && NotificationStore.getCurrent()?.otpCode == null -> TouchTarget.NOTICE_DETAIL
             prevNoticeRect.contains(x, y) && !NotificationStore.hasUndo() && NotificationStore.getCount() > 1 &&
                 (liveActivityOwnsNoticePreview(NotificationStore.getCurrent()) ||
@@ -2120,6 +2121,7 @@ class IslandView(context: Context) : View(context) {
                             Toast.makeText(context, "验证码已复制", Toast.LENGTH_SHORT).show()
                         }
                     }
+                    TouchTarget.OPEN_NOTICE_APP -> openCurrentNoticeApp()
                     TouchTarget.NOTICE_DETAIL -> {
                         if (noticeDetailExpanded) {
                             exitNoticeDetail()
@@ -2155,6 +2157,32 @@ class IslandView(context: Context) : View(context) {
             }
         }
         return true
+    }
+
+    private fun openCurrentNoticeApp() {
+        val notice = NotificationStore.getCurrent() ?: return
+        try {
+            notice.contentIntent?.send()
+            if (notice.contentIntent != null) {
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                return
+            }
+        } catch (_: Exception) {
+            // The notification may expire while it remains visible in the island.
+        }
+
+        try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(notice.packageName)
+            if (launchIntent == null) {
+                Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
+                return
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun executeNoticeAction(index: Int) {
