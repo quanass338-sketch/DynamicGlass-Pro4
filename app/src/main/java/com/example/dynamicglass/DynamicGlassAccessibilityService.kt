@@ -158,18 +158,14 @@ object LiveActivityStore {
     fun dispatch(event: ActivityEvent) {
         val changed: Boolean
         synchronized(lock) {
-            val previousActivity = reducerState.activity
+            val previous = reducerState
             reducerState = ActivityStateReducer.reduce(reducerState, event)
-            changed = previousActivity != reducerState.activity
+            changed = previous.activity != reducerState.activity ||
+                previous.foregroundContext != reducerState.foregroundContext
             if (changed) publishSnapshotLocked()
+            scheduleExpiryLocked()
         }
-        if (changed) {
-            expiryHandler.removeCallbacks(expiryRunnable)
-            if (reducerState.activity != null) {
-                expiryHandler.postDelayed(expiryRunnable, ActivityStateReducer.DEFAULT_ACTIVE_TTL_MS)
-            }
-            notifyListeners()
-        }
+        if (changed) notifyListeners()
     }
 
     /** Revalidate the cached activity and redraw attached island views after reconnect. */
@@ -250,6 +246,23 @@ object LiveActivityStore {
                 )!!
             )
         }
+    }
+
+    private fun scheduleExpiryLocked() {
+        expiryHandler.removeCallbacks(expiryRunnable)
+        val activity = reducerState.activity ?: return
+        val now = SystemClock.elapsedRealtime()
+        val lastSeen = when (activity.status) {
+            ActivityLifecycleStatus.ACTIVE -> activity.lastSeenElapsedMs
+            ActivityLifecycleStatus.COMPLETED -> activity.completedAtElapsedMs
+                ?: activity.lastSeenElapsedMs
+        }
+        val ttl = when (activity.status) {
+            ActivityLifecycleStatus.ACTIVE -> ActivityStateReducer.DEFAULT_ACTIVE_TTL_MS
+            ActivityLifecycleStatus.COMPLETED -> ActivityStateReducer.DEFAULT_COMPLETED_RETENTION_MS
+        }
+        val remaining = (ttl - (now - lastSeen)).coerceAtLeast(1L)
+        expiryHandler.postDelayed(expiryRunnable, remaining)
     }
 
     private fun publishSnapshotLocked() {
