@@ -20,6 +20,15 @@ object IslandTouchRoutingPolicy {
     fun allowsNotificationPreview(timerState: TimerStore.State, otpCode: String?): Boolean =
         timerState == TimerStore.State.IDLE && otpCode.isNullOrBlank()
 
+    /** A second tap on the already-selected card opens its detail view. */
+    fun shouldOpenSelectedNoticeDetail(
+        previouslySelectedKey: String?,
+        tappedKey: String?,
+        timerState: TimerStore.State,
+        otpCode: String?
+    ): Boolean = !previouslySelectedKey.isNullOrBlank() &&
+        previouslySelectedKey == tappedKey && allowsNotificationPreview(timerState, otpCode)
+
     /** Undo, action, and page controls are not rendered while a timer owns the bottom row. */
     fun allowsNoticeActions(timerState: TimerStore.State): Boolean =
         timerState == TimerStore.State.IDLE

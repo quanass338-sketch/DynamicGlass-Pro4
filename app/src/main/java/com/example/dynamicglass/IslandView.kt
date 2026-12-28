@@ -562,8 +562,9 @@ class IslandView(context: Context) : View(context) {
         appIconRect.set(dp(14f), iconTop, dp(28f), iconTop + dp(14f))
         val detailControlsWidth = notificationControlsWidth(detailNotice, NotificationStore.getCount())
         val detailTextRight = (w - detailControlsWidth - dp(8f)).coerceAtLeast(dp(36f))
-        appLaunchRect.set(appIconRect)
-        groupFilterRect.set(dp(32f), dp(50f), detailTextRight, dp(70f))
+        // Expand the launch target around the 14dp icon without overlapping the group control.
+        appLaunchRect.set(dp(2f), dp(42f), dp(42f), dp(82f))
+        groupFilterRect.set(dp(46f), dp(50f), detailTextRight, dp(70f))
         groupPickerRowRects.forEachIndexed { index, rect ->
             val top = dp(78f + index * 25f)
             rect.set(dp(12f), top, w - dp(12f), top + dp(22f))
@@ -1806,8 +1807,31 @@ class IslandView(context: Context) : View(context) {
 
     private fun animateNoticeCardSelection(second: Boolean) {
         val (outgoing, incoming) = NotificationStore.selectPageItem(second)
-        if (outgoing == null || incoming == null || outgoing.key == incoming.key) { invalidate(); return }
+        if (outgoing == null || incoming == null) { invalidate(); return }
+        if (IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail(
+                outgoing.key, incoming.key, TimerStore.state, incoming.otpCode
+            )) {
+            openCurrentNoticeDetail()
+            return
+        }
+        if (outgoing.key == incoming.key) { invalidate(); return }
         animateNoticeTransition(outgoing, incoming, if (second) 1f else -1f)
+    }
+
+    private fun openCurrentNoticeDetail() {
+        val currentNotice = NotificationStore.getCurrent()
+        if (currentNotice == null || currentNotice.otpCode != null ||
+            TimerStore.state != TimerStore.State.IDLE) return
+        if (noticeDetailExpanded) {
+            exitNoticeDetail()
+        } else {
+            noticeDetailExpanded = true
+            NotificationStore.markRead(currentNotice.key)
+            noticeDetailKey = currentNotice.key
+            noticeDetailOffset = 0
+            animateNoticeDetail(1f)
+        }
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
     private fun animateNoticeChange(forward: Boolean) {
@@ -1996,10 +2020,10 @@ class IslandView(context: Context) : View(context) {
             groupPickerOpen &&
                 IslandTouchRoutingPolicy.ownsNotificationGroupPicker(primaryActivity) &&
                 groupPickerRowRects.any { it.contains(x, y) } -> TouchTarget.GROUP_PICKER_ROW
-            groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() &&
-                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.GROUP_FILTER
             appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() &&
                 IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.OPEN_NOTICE_APP
+            groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() &&
+                IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.GROUP_FILTER
             currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
                 !MediaBridge.hasActiveSession && !noticeDetailExpanded &&
                 IslandTouchRoutingPolicy.allowsNotificationPreview(TimerStore.state, NotificationStore.getCurrent()?.otpCode) -> TouchTarget.CURRENT_NOTICE_CARD
@@ -2298,22 +2322,7 @@ class IslandView(context: Context) : View(context) {
                         exitNoticeDetail()
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
-                    TouchTarget.NOTICE_DETAIL -> {
-                        if (noticeDetailExpanded) {
-                            exitNoticeDetail()
-                        } else {
-                            val currentNotice = NotificationStore.getCurrent()
-                            if (currentNotice != null && currentNotice.otpCode == null &&
-                                TimerStore.state == TimerStore.State.IDLE) {
-                                noticeDetailExpanded = true
-                                NotificationStore.markRead(currentNotice.key)
-                                noticeDetailKey = currentNotice.key
-                                noticeDetailOffset = 0
-                                animateNoticeDetail(1f)
-                            }
-                        }
-                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    }
+                    TouchTarget.NOTICE_DETAIL -> openCurrentNoticeDetail()
                     TouchTarget.NOTICE_PREV -> animateNoticeChange(false)
                     TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
                     TouchTarget.CURRENT_NOTICE_CARD -> animateNoticeCardSelection(false)

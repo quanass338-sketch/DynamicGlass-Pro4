@@ -53,6 +53,21 @@ class IslandTouchRoutingPolicyTest {
     }
 
     @Test
+    fun tappingAlreadySelectedCardOpensDetailsButSelectingAnotherCardDoesNot() {
+        assertTrue(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-1", TimerStore.State.IDLE, null))
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-2", TimerStore.State.IDLE, null))
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail(null, "notice-1", TimerStore.State.IDLE, null))
+    }
+
+    @Test
+    fun selectedCardCannotOpenDetailsWhenTimerOrOtpOwnsThePanel() {
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-1", TimerStore.State.RUNNING, null))
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-1", TimerStore.State.PAUSED, null))
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-1", TimerStore.State.FINISHED, null))
+        assertFalse(IslandTouchRoutingPolicy.shouldOpenSelectedNoticeDetail("notice-1", "notice-1", TimerStore.State.IDLE, "482913"))
+    }
+
+    @Test
     fun undoActionAndPageTargetsAreBlockedWhileTimerPanelIsVisible() {
         assertTrue(IslandTouchRoutingPolicy.allowsNoticeActions(TimerStore.State.IDLE))
         listOf(
