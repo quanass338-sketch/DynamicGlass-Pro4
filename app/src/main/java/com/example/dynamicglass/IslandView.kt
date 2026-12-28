@@ -2459,7 +2459,10 @@ class IslandView(context: Context) : View(context) {
             Toast.makeText(context, "通知已切换或更新，请重新点击操作", Toast.LENGTH_SHORT).show()
             return
         }
-        if (action.requiresReply && action.remoteInputs.isNotEmpty()) {
+        // A data-only RemoteInput is still a reply action. Route it to the reply UI,
+        // which explains that this input type is unsupported, rather than sending
+        // the PendingIntent with an empty result bundle as an ordinary action.
+        if (action.requiresReply) {
             showInlineReply(action, notice.key, notice.timestamp, index)
             return
         }

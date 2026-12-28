@@ -282,10 +282,14 @@ class NotificationAccessService : NotificationListenerService() {
             val label = action.title?.toString()?.trim().orEmpty()
             val pendingIntent = action.actionIntent ?: return@mapNotNull null
             if (label.isBlank()) return@mapNotNull null
-            val remoteInputs = action.remoteInputs.orEmpty()
+            val declaredRemoteInputs = action.remoteInputs.orEmpty()
+            // Preserve the fact that this is a reply action even when Android
+            // exposes only data-only inputs (for example image attachments).
+            // The current UI supports text/choice inputs, not URI attachments.
+            val requiresReply = declaredRemoteInputs.isNotEmpty()
+            val remoteInputs = declaredRemoteInputs
                 .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
                 .distinctBy { it.resultKey }
-            val requiresReply = remoteInputs.isNotEmpty()
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
                 pendingIntent = pendingIntent,
