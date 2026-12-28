@@ -37,8 +37,10 @@ class LiveActivityQueuePolicy(private val capacity: Int = 8) {
     }
 
     fun snapshots(now: Long): List<LiveActivityStore.Snapshot> {
-        removeExpired(now)
+        // Read-only snapshots must not consume expiry records: the store's
+        // scheduled expiry callback owns removal and listener notification.
         return entries.values
+            .filter { now < it.expiresAt }
             .sortedWith(
                 compareByDescending<Entry> { priority(it.snapshot.category) }
                     .thenByDescending { it.snapshot.updatedAt }
