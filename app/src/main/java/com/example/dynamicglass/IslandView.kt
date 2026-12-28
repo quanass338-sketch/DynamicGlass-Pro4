@@ -653,6 +653,21 @@ class IslandView(context: Context) : View(context) {
         if (nextActivity == observedPrimaryActivity) return
         val previousLabel = activityLabel(observedPrimaryActivity)
         observedPrimaryActivity = nextActivity
+
+        // Live-activity page/content animations belong only to the live-activity
+        // primary panel. Stop them as soon as another activity takes priority.
+        if (!LiveActivityPanelTransitionPolicy.shouldAnimate(nextActivity)) {
+            liveActivityPageAnimator?.cancel()
+            liveActivityPageAnimator = null
+            liveActivityContentAnimator?.cancel()
+            liveActivityContentAnimator = null
+            outgoingLiveActivityHeadline = null
+            outgoingLiveActivityDetail = null
+            liveActivityContentProgress = 1f
+            liveActivityTransitionProgress = 1f
+            liveActivityTransitionOffset = 0f
+        }
+
         requestLayout()
         activityTransitionAnimator?.cancel()
         activityTransitionAnimator = null
@@ -1059,6 +1074,26 @@ class IslandView(context: Context) : View(context) {
         val keys = activities.map(::liveActivityKey)
         val resolvedKey = LiveActivitySelectionPolicy.resolve(selectedLiveActivityKey, keys)
         val current = resolvedKey?.let { key -> activities.firstOrNull { liveActivityKey(it) == key } }
+        val shouldAnimate = LiveActivityPanelTransitionPolicy.shouldAnimate(
+            IslandActivityScheduler.primaryActivity()
+        )
+
+        if (!shouldAnimate) {
+            // Keep the queue and selected key current while notifications, calls,
+            // timers or media own the primary panel, but do not animate invisible UI.
+            liveActivityPageAnimator?.cancel()
+            liveActivityPageAnimator = null
+            liveActivityContentAnimator?.cancel()
+            liveActivityContentAnimator = null
+            selectedLiveActivityKey = resolvedKey
+            observedSelectedLiveActivity = current
+            outgoingLiveActivityHeadline = null
+            outgoingLiveActivityDetail = null
+            liveActivityContentProgress = 1f
+            liveActivityTransitionProgress = 1f
+            liveActivityTransitionOffset = 0f
+            return
+        }
 
         if (resolvedKey == selectedLiveActivityKey) {
             syncLiveActivityContent(current)
