@@ -72,4 +72,29 @@ class LiveActivitySlotSchedulerTest {
         assertEquals(candidates[0], slots.primary)
         assertEquals(candidates[1], slots.secondary)
     }
+
+
+    @Test
+    fun expandedLayoutReservesSpaceForSecondaryActivity() {
+        assertEquals(
+            LiveActivitySlotLayoutPolicy.SECONDARY_ACTIVITY_HEIGHT_DP,
+            LiveActivitySlotLayoutPolicy.expandedHeightDp(
+                hasSecondaryActivity = true,
+                noticeDetailProgress = 0f
+            ),
+            0.001f
+        )
+    }
+
+    @Test
+    fun singleActivityKeepsExistingExpandedHeightPolicy() {
+        assertEquals(
+            103f,
+            LiveActivitySlotLayoutPolicy.expandedHeightDp(
+                hasSecondaryActivity = false,
+                noticeDetailProgress = 0.5f
+            ),
+            0.001f
+        )
+    }
 }

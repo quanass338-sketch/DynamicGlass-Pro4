@@ -25,3 +25,12 @@ internal object LiveActivitySlotScheduler {
         )
     }
 }
+
+/** Keeps the expanded island tall enough for a second independent activity row. */
+internal object LiveActivitySlotLayoutPolicy {
+    const val SECONDARY_ACTIVITY_HEIGHT_DP = 154f
+
+    fun expandedHeightDp(hasSecondaryActivity: Boolean, noticeDetailProgress: Float): Float =
+        if (hasSecondaryActivity) SECONDARY_ACTIVITY_HEIGHT_DP
+        else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+}

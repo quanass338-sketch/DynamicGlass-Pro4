@@ -477,8 +477,14 @@ class IslandView(context: Context) : View(context) {
         } else {
             1f
         }
+        val hasSecondaryLiveActivity =
+            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY &&
+                IslandActivityScheduler.liveActivitySlots().secondary != null
         val expandedHeightDp = if (mediaShowcase) 238f * mediaLayoutScaleY
-            else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
+            else LiveActivitySlotLayoutPolicy.expandedHeightDp(
+                hasSecondaryActivity = hasSecondaryLiveActivity,
+                noticeDetailProgress = noticeDetailProgress
+            )
         val progress = expansionProgress.coerceIn(0f, 1f)
         val measuredWidthDp = compactWidthDp + (expandedWidthDp - compactWidthDp) * progress
         val measuredHeightDp = compactHeightDp + (expandedHeightDp - compactHeightDp) * progress
@@ -1392,8 +1398,10 @@ class IslandView(context: Context) : View(context) {
         }
         val currentNotice = NotificationStore.queueSnapshot().current
         val batterySnapshot = BatteryStatusStore.snapshot()
-        val liveSnapshot = LiveActivityStore.snapshot()
+        val liveSlots = IslandActivityScheduler.liveActivitySlots()
+        val liveSnapshot = liveSlots.primary ?: LiveActivityStore.snapshot()
         val livePresentation = LiveActivityFormatter.format(liveSnapshot)
+        val secondaryLivePresentation = LiveActivityFormatter.format(liveSlots.secondary)
         val mediaTitle = if (callDominant) {
             CallStateStore.displayLabel()
         } else when (primaryActivity) {
@@ -1641,6 +1649,22 @@ class IslandView(context: Context) : View(context) {
             secondaryPaint.textSize = dp(9.5f)
             canvas.drawText(fitText(livePresentation.detail, contentWidth, secondaryPaint), contentLeft, dp(98f), secondaryPaint)
             drawLiveActivityMilestones(canvas, livePresentation.category, livePresentation.stage, contentLeft, dp(111f), contentWidth)
+
+            // Render the independently scheduled secondary activity as a compact
+            // second row. It is not merged into the primary provider's lifecycle.
+            secondaryLivePresentation?.let { secondary ->
+                canvas.drawLine(dp(14f), dp(120f), width - dp(14f), dp(120f), dividerPaint)
+                secondaryPaint.textSize = dp(9.5f)
+                canvas.drawText(
+                    fitText("${secondary.category} · ${secondary.stage}", contentWidth, secondaryPaint),
+                    contentLeft, dp(135f), secondaryPaint
+                )
+                secondaryPaint.textSize = dp(8.5f)
+                canvas.drawText(
+                    fitText(secondary.detail, contentWidth, secondaryPaint),
+                    contentLeft, dp(148f), secondaryPaint
+                )
+            }
             textPaint.alpha = oldAlpha
             secondaryPaint.alpha = oldSecondaryAlpha
             canvas.restoreToCount(activitySave)
