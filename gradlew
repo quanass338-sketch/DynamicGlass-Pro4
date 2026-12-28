@@ -16,12 +16,32 @@ if [ ! -x "${GRADLE_HOME}/bin/gradle" ]; then
     ZIP_TMP="${DIST_DIR}/${DIST_NAME}.zip.tmp.$$"
     trap 'rm -f "${ZIP_TMP}"' EXIT HUP INT TERM
 
+    DOWNLOADED=0
     if command -v curl >/dev/null 2>&1; then
-        curl --fail --location --retry 3 --retry-delay 2 --output "${ZIP_TMP}" "${DIST_URL}"
+        for URL in "https://downloads.gradle.org/distributions/${DIST_NAME}.zip" "${DIST_URL}"; do
+            echo "Downloading verified Gradle distribution from ${URL}"
+            if curl --fail --location --retry 3 --retry-all-errors --retry-delay 2 \
+                --connect-timeout 20 --max-time 600 --output "${ZIP_TMP}" "${URL}"; then
+                DOWNLOADED=1
+                break
+            fi
+            rm -f "${ZIP_TMP}"
+        done
     elif command -v wget >/dev/null 2>&1; then
-        wget --output-document="${ZIP_TMP}" "${DIST_URL}"
+        for URL in "https://downloads.gradle.org/distributions/${DIST_NAME}.zip" "${DIST_URL}"; do
+            echo "Downloading verified Gradle distribution from ${URL}"
+            if wget --tries=3 --timeout=30 --output-document="${ZIP_TMP}" "${URL}"; then
+                DOWNLOADED=1
+                break
+            fi
+            rm -f "${ZIP_TMP}"
+        done
     else
         echo "Error: curl or wget is required to bootstrap Gradle." >&2
+        exit 1
+    fi
+    if [ "${DOWNLOADED}" -ne 1 ]; then
+        echo "Error: unable to download the Gradle distribution from either official endpoint." >&2
         exit 1
     fi
 

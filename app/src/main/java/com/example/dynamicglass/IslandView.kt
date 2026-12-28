@@ -24,6 +24,11 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Toast
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
 import android.widget.EditText
 import android.text.InputType
 import android.view.WindowManager
@@ -2508,45 +2513,154 @@ class IslandView(context: Context) : View(context) {
         noticeTimestamp: Long,
         actionIndex: Int
     ) {
-        val remoteInput = action.remoteInputs.firstOrNull() ?: return
-        val choices = remoteInput.choices
-        if (!remoteInput.allowFreeFormInput && !choices.isNullOrEmpty()) {
-            val dialog = AlertDialog.Builder(context)
-                .setTitle("选择回复")
-                .setItems(choices) { _, which ->
-                    sendRemoteReply(action, remoteInput, choices[which], noticeKey, noticeTimestamp, actionIndex)
+        val remoteInputs = action.remoteInputs
+            .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
+            .distinctBy { it.resultKey }
+        if (remoteInputs.isEmpty()) {
+            Toast.makeText(context, "此通知没有可用的回复输入", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (remoteInputs.size == 1) {
+            val remoteInput = remoteInputs.single()
+            val choices = remoteInput.choices
+            if (!remoteInput.allowFreeFormInput && !choices.isNullOrEmpty()) {
+                val dialog = AlertDialog.Builder(context)
+                    .setTitle("选择回复")
+                    .setItems(choices) { _, which ->
+                        sendRemoteReply(
+                            action, remoteInputs,
+                            mapOf(remoteInput.resultKey to choices[which]),
+                            noticeKey, noticeTimestamp, actionIndex
+                        )
+                    }
+                    .setNegativeButton("取消", null)
+                    .create()
+                showTrackedInlineReplyDialog(dialog, action, noticeKey, noticeTimestamp, actionIndex)
+                return
+            }
+
+            if (!remoteInput.allowFreeFormInput) {
+                Toast.makeText(context, "此通知不支持文本回复", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            val input = AutoCompleteTextView(context).apply {
+                hint = remoteInput.label?.toString()?.ifBlank { "输入回复内容" } ?: "输入回复内容"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                setSingleLine(false)
+                maxLines = 4
+                if (!choices.isNullOrEmpty()) {
+                    setAdapter(ArrayAdapter(
+                        context,
+                        android.R.layout.simple_dropdown_item_1line,
+                        choices.map { it.toString() }
+                    ))
+                    threshold = 0
+                    setOnClickListener { showDropDown() }
                 }
+            }
+            val dialog = AlertDialog.Builder(context)
+                .setTitle("回复通知")
+                .setView(input)
                 .setNegativeButton("取消", null)
+                .setPositiveButton("发送", null)
                 .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val value = input.text?.toString()?.trim().orEmpty()
+                    if (value.isNotEmpty()) {
+                        sendRemoteReply(
+                            action, remoteInputs, mapOf(remoteInput.resultKey to value),
+                            noticeKey, noticeTimestamp, actionIndex
+                        )
+                        dialog.dismiss()
+                    } else {
+                        input.error = "请输入回复内容"
+                    }
+                }
+            }
             showTrackedInlineReplyDialog(dialog, action, noticeKey, noticeTimestamp, actionIndex)
             return
         }
 
-        if (!remoteInput.allowFreeFormInput) {
-            Toast.makeText(context, "此通知不支持文本回复", Toast.LENGTH_SHORT).show()
-            return
+        // Some messaging notifications expose more than one RemoteInput (for
+        // example, separate text fields). Keep every result key and submit the
+        // complete result bundle instead of silently replying to only the first.
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val inset = (16f * density).toInt()
+            setPadding(inset, inset / 2, inset, inset / 2)
+        }
+        val resultReaders = linkedMapOf<String, () -> CharSequence?>()
+        remoteInputs.forEachIndexed { index, remoteInput ->
+            val label = remoteInput.label?.toString()?.takeIf { it.isNotBlank() }
+                ?: "回复内容 " + (index + 1)
+            container.addView(TextView(context).apply {
+                text = label
+                textSize = 14f
+                setPadding(0, (8f * density).toInt(), 0, (4f * density).toInt())
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+
+            if (remoteInput.allowFreeFormInput) {
+                val input = AutoCompleteTextView(context).apply {
+                    hint = label
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                    setSingleLine(false)
+                    maxLines = 3
+                    val choices = remoteInput.choices
+                    if (!choices.isNullOrEmpty()) {
+                        setAdapter(ArrayAdapter(
+                            context,
+                            android.R.layout.simple_dropdown_item_1line,
+                            choices.map { it.toString() }
+                        ))
+                        threshold = 0
+                        setOnClickListener { showDropDown() }
+                    }
+                }
+                container.addView(input, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                resultReaders[remoteInput.resultKey] = { input.text?.toString()?.trim().orEmpty() }
+            } else {
+                val choices = remoteInput.choices.orEmpty().map { it.toString() }
+                if (choices.isEmpty()) return@forEachIndexed
+                val spinner = Spinner(context).apply {
+                    adapter = ArrayAdapter(
+                        context,
+                        android.R.layout.simple_spinner_item,
+                        choices
+                    ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                }
+                container.addView(spinner, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                resultReaders[remoteInput.resultKey] = { spinner.selectedItem?.toString().orEmpty() }
+            }
         }
 
-        val input = EditText(context).apply {
-            hint = remoteInput.label?.toString()?.ifBlank { "输入回复内容" } ?: "输入回复内容"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setSingleLine(false)
-            maxLines = 4
-        }
         val dialog = AlertDialog.Builder(context)
             .setTitle("回复通知")
-            .setView(input)
+            .setView(container)
             .setNegativeButton("取消", null)
             .setPositiveButton("发送", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val value = input.text?.toString()?.trim().orEmpty()
-                if (value.isNotEmpty()) {
-                    sendRemoteReply(action, remoteInput, value, noticeKey, noticeTimestamp, actionIndex)
+                val values = resultReaders.mapNotNull { (key, readValue) ->
+                    readValue()?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { key to it }
+                }.toMap()
+                if (values.isNotEmpty()) {
+                    sendRemoteReply(action, remoteInputs, values, noticeKey, noticeTimestamp, actionIndex)
                     dialog.dismiss()
                 } else {
-                    input.error = "请输入回复内容"
+                    Toast.makeText(context, "至少填写一项回复内容", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -2555,8 +2669,8 @@ class IslandView(context: Context) : View(context) {
 
     private fun sendRemoteReply(
         action: NoticeAction,
-        remoteInput: RemoteInput,
-        value: CharSequence,
+        remoteInputs: List<RemoteInput>,
+        values: Map<String, CharSequence>,
         noticeKey: String,
         noticeTimestamp: Long,
         actionIndex: Int
@@ -2574,12 +2688,22 @@ class IslandView(context: Context) : View(context) {
             Toast.makeText(context, "原通知已更新或失效，请重新打开回复", Toast.LENGTH_SHORT).show()
             return
         }
+
+        val validKeys = remoteInputs.map { it.resultKey }.toSet()
+        val acceptedValues = values.filter { (key, value) ->
+            key in validKeys && value.isNotEmpty()
+        }
+        if (acceptedValues.isEmpty()) {
+            Toast.makeText(context, "没有可发送的回复内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         try {
             val fillInIntent = Intent()
             val results = Bundle().apply {
-                putCharSequence(remoteInput.resultKey, value)
+                acceptedValues.forEach { (key, value) -> putCharSequence(key, value) }
             }
-            RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
+            RemoteInput.addResultsToIntent(remoteInputs.toTypedArray(), fillInIntent, results)
             action.pendingIntent.send(context, 0, fillInIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             Toast.makeText(context, "回复已发送", Toast.LENGTH_SHORT).show()

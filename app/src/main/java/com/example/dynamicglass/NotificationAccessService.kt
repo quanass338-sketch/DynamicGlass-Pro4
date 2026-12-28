@@ -283,7 +283,8 @@ class NotificationAccessService : NotificationListenerService() {
             val pendingIntent = action.actionIntent ?: return@mapNotNull null
             if (label.isBlank()) return@mapNotNull null
             val remoteInputs = action.remoteInputs.orEmpty()
-                .filter { it.allowFreeFormInput || !it.choices.isNullOrEmpty() }
+                .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
+                .distinctBy { it.resultKey }
             val requiresReply = remoteInputs.isNotEmpty()
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
