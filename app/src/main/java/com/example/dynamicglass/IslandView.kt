@@ -467,7 +467,7 @@ class IslandView(context: Context) : View(context) {
         val compactHeightDp = prefs.getInt("capsule_height_dp", 38).coerceIn(32, 52).toFloat()
         val expandedHeightDp = when {
             isMediaExpanded -> prefs.getInt("media_expanded_height_dp", 238).coerceIn(180, 260).toFloat()
-            liveActivityActive -> prefs.getInt("popup_height_dp", 132).coerceIn(110, 220).toFloat()
+            liveActivityActive -> if (LiveActivityStore.snapshots().size > 1) 180f else prefs.getInt("popup_height_dp", 132).coerceIn(110, 220).toFloat()
             groupPickerOpen -> 220f
             else -> prefs.getInt("popup_height_dp", 132).coerceIn(82, 220).toFloat() +
                 42f * noticeDetailProgress.coerceIn(0f, 1f)
@@ -1111,6 +1111,28 @@ class IslandView(context: Context) : View(context) {
         secondaryPaint.color = Color.rgb(190, 195, 205)
         accentPaint.color = Color.WHITE
         accentPaint.alpha = 255
+
+        // Keep the highest-priority activity prominent and show the next
+        // queued activity in a compact second row instead of discarding it.
+        val nextActivity = LiveActivityStore.snapshots().getOrNull(1)
+        if (nextActivity != null) {
+            val row = RectF(dp(14f), dp(138f), width - dp(14f), dp(170f))
+            controlPaint.color = Color.rgb(35, 38, 45)
+            controlPaint.alpha = 255
+            canvas.drawRoundRect(row, dp(12f), dp(12f), controlPaint)
+            textPaint.color = Color.rgb(190, 195, 205)
+            textPaint.textSize = dp(9f)
+            canvas.drawText(
+                fitText(nextActivity.category, dp(64f), textPaint),
+                dp(24f), dp(151f), textPaint
+            )
+            textPaint.color = Color.WHITE
+            textPaint.textSize = dp(11f)
+            canvas.drawText(
+                fitText(nextActivity.headline, width - dp(48f), textPaint),
+                dp(24f), dp(164f), textPaint
+            )
+        }
     }
 
     private fun drawExpanded(canvas: Canvas) {

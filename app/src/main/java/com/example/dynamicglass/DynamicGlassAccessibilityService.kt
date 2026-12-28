@@ -145,115 +145,73 @@ object AccessibilityIslandWindow {
 object LiveActivityStore {
     data class Snapshot(val packageName: String, val category: String, val text: String, val headline: String, val detail: String, val status: String, val updatedAt: Long)
     private const val MAX_AGE_MS = 20_000L
+    private const val TERMINAL_HOLD_MS = 3_500L
+    private const val MAX_ACTIVE_ACTIVITIES = 8
     private val mainHandler = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
-    @Volatile private var current: Snapshot? = null
-    @Volatile private var terminalExpiresAt: Long? = null
-    private const val TERMINAL_HOLD_MS = 3_500L
+    private val queue = LiveActivityQueuePolicy(MAX_ACTIVE_ACTIVITIES)
+
     private val expiryRunnable = object : Runnable {
         override fun run() {
-            val value = current ?: return
-            val now = System.currentTimeMillis()
-            val expiresAt = terminalExpiresAt ?: (value.updatedAt + MAX_AGE_MS)
-            val remaining = expiresAt - now
-            if (remaining <= 0L) {
-                current = null
-                terminalExpiresAt = null
-                notifyListeners()
-            } else {
-                mainHandler.postDelayed(this, remaining + 25L)
-            }
+            val removed = queue.removeExpired(System.currentTimeMillis())
+            if (removed) notifyListeners()
+            scheduleNextExpiry()
         }
     }
 
-    fun snapshot(): Snapshot? {
-        val value = current ?: return null
-        val expiresAt = terminalExpiresAt ?: (value.updatedAt + MAX_AGE_MS)
-        return value.takeIf { System.currentTimeMillis() < expiresAt }
-    }
+    /** Highest-priority live activity, retained for existing UI callers. */
+    fun snapshot(): Snapshot? = queue.snapshots(System.currentTimeMillis()).firstOrNull()
+
+    /** All active activities, ordered by priority then most recent update. */
+    fun snapshots(): List<Snapshot> = queue.snapshots(System.currentTimeMillis())
 
     fun addListener(listener: () -> Unit) { listeners.add(listener) }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
 
     fun update(packageName: String, category: String, text: String) {
         val normalized = text.trim().take(320)
-        if (normalized.isBlank()) return
-        if (!LiveActivityParser.isActionable(category, normalized)) return
+        if (normalized.isBlank() || !LiveActivityParser.isActionable(category, normalized)) return
 
         val now = System.currentTimeMillis()
         val content = LiveActivityParser.parse(category, normalized)
-        val isTerminal = LiveActivityParser.isTerminal(category, normalized)
-        var previous = current
-
-        // Discard an expired slot before comparing priorities. Otherwise a stale
-        // navigation snapshot could block a new delivery or music activity.
-        val previousExpiry = previous?.let {
-            terminalExpiresAt ?: (it.updatedAt + MAX_AGE_MS)
-        }
-        if (previous != null && previousExpiry != null && now >= previousExpiry) {
-            current = null
-            terminalExpiresAt = null
-            mainHandler.removeCallbacks(expiryRunnable)
-            previous = null
-        }
-
-        // A lower-priority background event must not replace an active journey.
-        // Equal-priority events may update the slot; higher-priority events preempt it.
-        if (previous != null && previous.packageName != packageName &&
-            activityPriority(category) < activityPriority(previous.category)) return
-
-        // Once completion is detected, ignore stale in-progress labels from the
-        // same app during the short terminal display window.
-        val previousTerminalExpiry = terminalExpiresAt
-        if (previous?.packageName == packageName && previousTerminalExpiry != null &&
-            now < previousTerminalExpiry && !isTerminal) return
-
-        val sameActivity = previous?.packageName == packageName &&
-            previous.category == category && previous.text == normalized
-        if (sameActivity && previousTerminalExpiry != null && isTerminal) {
-            // Do not let repeated completion events keep a finished activity alive.
-            return
-        }
+        val terminal = LiveActivityParser.isTerminal(category, normalized)
+        val before = queue.snapshots(now)
+        val previous = before.firstOrNull { it.packageName == packageName && it.category == category }
+        val samePresentation = previous != null &&
+            previous.headline == content.headline &&
+            previous.detail == content.detail &&
+            previous.status == content.status
 
         val next = Snapshot(
             packageName, category, normalized,
             content.headline, content.detail, content.status, now
         )
-        val samePresentation = previous != null &&
-            previous.packageName == next.packageName &&
-            previous.category == next.category &&
-            previous.headline == next.headline &&
-            previous.detail == next.detail &&
-            previous.status == next.status
+        val expiresAt = now + if (terminal) TERMINAL_HOLD_MS else MAX_AGE_MS
+        val accepted = queue.upsert(next, expiresAt, terminal, now)
+        if (!accepted) return
+        scheduleNextExpiry()
 
-        // Identical progress events act as a local heartbeat: extend the stale
-        // timeout without forcing a redraw or restarting the island animation.
-        current = next
-        terminalExpiresAt = if (isTerminal) now + TERMINAL_HOLD_MS else null
-        mainHandler.removeCallbacks(expiryRunnable)
-        val expiresAt = terminalExpiresAt ?: (now + MAX_AGE_MS)
-        mainHandler.postDelayed(expiryRunnable, (expiresAt - now) + 25L)
-        if (!samePresentation) notifyListeners()
-    }
-
-    private fun activityPriority(category: String): Int = when {
-        category.contains("导航") -> 4
-        category.contains("打车") -> 3
-        category.contains("外卖") -> 2
-        category.contains("音乐") -> 1
-        else -> 0
+        val after = queue.snapshots(now)
+        if (!samePresentation || before.map { it.packageName to it.category } !=
+            after.map { it.packageName to it.category }) notifyListeners()
     }
 
     fun clearForPackage(packageName: String) {
-        if (current?.packageName == packageName) clear()
+        if (queue.removePackage(packageName)) {
+            scheduleNextExpiry()
+            notifyListeners()
+        }
     }
 
     fun clear() {
         mainHandler.removeCallbacks(expiryRunnable)
-        terminalExpiresAt = null
-        if (current == null) return
-        current = null
-        notifyListeners()
+        if (queue.clear()) notifyListeners()
+    }
+
+    private fun scheduleNextExpiry() {
+        mainHandler.removeCallbacks(expiryRunnable)
+        val next = queue.nextExpiryAt() ?: return
+        mainHandler.postDelayed(expiryRunnable, (next - System.currentTimeMillis()).coerceAtLeast(25L))
     }
 
     private fun notifyListeners() {
