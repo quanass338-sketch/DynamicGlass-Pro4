@@ -176,6 +176,11 @@ class IslandView(context: Context) : View(context) {
     private var liveActivityPageAnimator: ValueAnimator? = null
     private var liveActivityTransitionProgress = 1f
     private var liveActivityTransitionOffset = 0f
+    private var observedSelectedLiveActivity: LiveActivityStore.Snapshot? = null
+    private var outgoingLiveActivityHeadline: String? = null
+    private var outgoingLiveActivityDetail: String? = null
+    private var liveActivityContentProgress = 1f
+    private var liveActivityContentAnimator: ValueAnimator? = null
 
     private fun closeGroupPickerWhenNotificationIsNotPrimary() {
         if (groupPickerOpen &&
@@ -359,6 +364,11 @@ class IslandView(context: Context) : View(context) {
         activityTransitionAnimator = null
         liveActivityPageAnimator?.cancel()
         liveActivityPageAnimator = null
+        liveActivityContentAnimator?.cancel()
+        liveActivityContentAnimator = null
+        outgoingLiveActivityHeadline = null
+        outgoingLiveActivityDetail = null
+        liveActivityContentProgress = 1f
         liveActivityTransitionProgress = 1f
         liveActivityTransitionOffset = 0f
         outgoingActivityLabel = null
@@ -1048,21 +1058,33 @@ class IslandView(context: Context) : View(context) {
         val activities = LiveActivityStore.snapshots()
         val keys = activities.map(::liveActivityKey)
         val resolvedKey = LiveActivitySelectionPolicy.resolve(selectedLiveActivityKey, keys)
-        if (resolvedKey == selectedLiveActivityKey) return
+        val current = resolvedKey?.let { key -> activities.firstOrNull { liveActivityKey(it) == key } }
+
+        if (resolvedKey == selectedLiveActivityKey) {
+            syncLiveActivityContent(current)
+            return
+        }
 
         if (resolvedKey == null) {
             liveActivityPageAnimator?.cancel()
             liveActivityPageAnimator = null
+            liveActivityContentAnimator?.cancel()
+            liveActivityContentAnimator = null
             selectedLiveActivityKey = null
+            observedSelectedLiveActivity = null
+            outgoingLiveActivityHeadline = null
+            outgoingLiveActivityDetail = null
+            liveActivityContentProgress = 1f
             liveActivityTransitionProgress = 1f
             liveActivityTransitionOffset = 0f
             invalidate()
             return
         }
 
-        val replacement = activities.firstOrNull { liveActivityKey(it) == resolvedKey } ?: return
+        val replacement = current ?: return
         if (selectedLiveActivityKey == null) {
             selectedLiveActivityKey = resolvedKey
+            observedSelectedLiveActivity = replacement
             liveActivityPageAnimator?.cancel()
             liveActivityPageAnimator = null
             liveActivityTransitionProgress = 1f
@@ -1075,6 +1097,46 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun syncLiveActivityContent(current: LiveActivityStore.Snapshot?) {
+        if (current == null) return
+        val previous = observedSelectedLiveActivity
+        observedSelectedLiveActivity = current
+        if (!LiveActivityContentTransitionPolicy.shouldAnimate(previous, current)) return
+
+        liveActivityContentAnimator?.cancel()
+        outgoingLiveActivityHeadline = previous?.headline
+        outgoingLiveActivityDetail = previous?.detail
+        liveActivityContentProgress = 0f
+        liveActivityContentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                if (liveActivityContentAnimator === this@apply) {
+                    liveActivityContentProgress = animator.animatedValue as Float
+                    invalidate()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (liveActivityContentAnimator === this@apply) {
+                        liveActivityContentAnimator = null
+                        outgoingLiveActivityHeadline = null
+                        outgoingLiveActivityDetail = null
+                        liveActivityContentProgress = 1f
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (liveActivityContentAnimator === this@apply) {
+                        liveActivityContentAnimator = null
+                    }
+                }
+            })
+            start()
+        }
+    }
+
     private fun animateLiveActivitySelection(
         activity: LiveActivityStore.Snapshot,
         direction: Int
@@ -1082,6 +1144,12 @@ class IslandView(context: Context) : View(context) {
         val nextKey = liveActivityKey(activity)
         if (nextKey == selectedLiveActivityKey) return
         selectedLiveActivityKey = nextKey
+        observedSelectedLiveActivity = activity
+        liveActivityContentAnimator?.cancel()
+        liveActivityContentAnimator = null
+        outgoingLiveActivityHeadline = null
+        outgoingLiveActivityDetail = null
+        liveActivityContentProgress = 1f
         liveActivityPageAnimator?.cancel()
         liveActivityPageAnimator = null
         val entryDirection = if (direction >= 0) 1f else -1f
@@ -1208,10 +1276,39 @@ class IslandView(context: Context) : View(context) {
 
         textPaint.color = Color.WHITE
         textPaint.textSize = dp(15f)
-        canvas.drawText(fitText(activity.headline, width - dp(36f), textPaint), dp(18f), dp(76f), textPaint)
+        val contentProgress = liveActivityContentProgress.coerceIn(0f, 1f)
+        val headline = fitText(activity.headline, width - dp(36f), textPaint)
+        val outgoingHeadline = outgoingLiveActivityHeadline
+        if (outgoingHeadline != null && contentProgress < 1f) {
+            val alpha = textPaint.alpha
+            textPaint.alpha = (255f * (1f - contentProgress)).toInt()
+            canvas.drawText(
+                fitText(outgoingHeadline, width - dp(36f), textPaint),
+                dp(18f), dp(76f) - dp(4f * contentProgress), textPaint
+            )
+            textPaint.alpha = (255f * contentProgress).toInt()
+            canvas.drawText(headline, dp(18f), dp(76f) + dp(4f * (1f - contentProgress)), textPaint)
+            textPaint.alpha = alpha
+        } else {
+            canvas.drawText(headline, dp(18f), dp(76f), textPaint)
+        }
 
         secondaryPaint.textSize = dp(10.5f)
-        canvas.drawText(fitText(activity.detail, width - dp(36f), secondaryPaint), dp(18f), dp(98f), secondaryPaint)
+        val detail = fitText(activity.detail, width - dp(36f), secondaryPaint)
+        val outgoingDetail = outgoingLiveActivityDetail
+        if (outgoingDetail != null && contentProgress < 1f) {
+            val alpha = secondaryPaint.alpha
+            secondaryPaint.alpha = (255f * (1f - contentProgress)).toInt()
+            canvas.drawText(
+                fitText(outgoingDetail, width - dp(36f), secondaryPaint),
+                dp(18f), dp(98f) - dp(3f * contentProgress), secondaryPaint
+            )
+            secondaryPaint.alpha = (255f * contentProgress).toInt()
+            canvas.drawText(detail, dp(18f), dp(98f) + dp(3f * (1f - contentProgress)), secondaryPaint)
+            secondaryPaint.alpha = alpha
+        } else {
+            canvas.drawText(detail, dp(18f), dp(98f), secondaryPaint)
+        }
 
         val status = activity.status.ifBlank { "进行中" }
         controlPaint.color = Color.rgb(48, 52, 60)
