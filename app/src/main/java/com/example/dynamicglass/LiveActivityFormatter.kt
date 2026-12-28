@@ -13,7 +13,9 @@ data class LiveActivityPresentation(
     val category: String,
     val stage: String,
     val detail: String,
-    val compactLabel: String
+    val compactLabel: String,
+    /** Discrete stage position, not an ETA or measured percentage. Navigation remains indeterminate. */
+    val stageProgress: Int? = null
 )
 
 object LiveActivityFormatter {
@@ -60,7 +62,35 @@ object LiveActivityFormatter {
             snapshot.category.contains("导航") -> extractNavigationDetail(raw)
             else -> extractUsefulDetail(raw, stage)
         }
-        return LiveActivityPresentation(category, stage, detail, "$category · $stage")
+        return LiveActivityPresentation(
+            category, stage, detail, "$category · $stage",
+            stageProgress = stageProgress(category, stage)
+        )
+    }
+
+    /**
+     * Approximate position within recognized workflow stages only.
+     * This is a discrete stage cue, not a measured distance, ETA, or exact percentage.
+     * Navigation has no reliable total route length in the observed accessibility text.
+     */
+    internal fun stageProgress(category: String, stage: String): Int? = when (category) {
+        "外卖" -> when (stage) {
+            "等待接单" -> 5
+            "商家备餐中" -> 20
+            "取餐中" -> 40
+            "骑手已接单" -> 55
+            "骑手配送中" -> 75
+            "即将送达" -> 90
+            else -> null
+        }
+        "打车" -> when (stage) {
+            "等待司机接单" -> 5
+            "司机接驾中" -> 30
+            "司机已到达" -> 50
+            "行程中" -> 75
+            else -> null
+        }
+        else -> null
     }
 
     private fun fallbackStage(category: String, raw: String): String =
