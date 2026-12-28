@@ -123,6 +123,16 @@ internal object ActivityStateReducer {
             ?: old?.takeIf { it.packageName == packageName }?.category
             ?: return state
 
+        // A repeated source event must not refresh the activity TTL merely because
+        // the adapter observed the duplicate later on the elapsed-realtime clock.
+        if (old != null &&
+            old.packageName == packageName &&
+            old.category == category &&
+            old.text == text &&
+            old.status == ActivityLifecycleStatus.ACTIVE &&
+            old.lastEventUptimeMs == eventTime
+        ) return state
+
         val next = ActivityState(
             packageName = packageName,
             category = category,
