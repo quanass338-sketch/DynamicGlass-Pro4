@@ -145,7 +145,7 @@ object LiveActivityStore {
         val isForegroundContext: Boolean = true,
         /** Stable provider identity; package-scoped because no reliable session ID is exposed. */
         val activityId: String = packageName,
-        val status: ActivityLifecycleStatus = ActivityLifecycleStatus.ACTIVE
+        val isCompleted: Boolean = false
     )
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -287,7 +287,7 @@ object LiveActivityStore {
                 updatedAt = nowWallClock,
                 isForegroundContext = activity.packageName == foregroundPackage,
                 activityId = activity.activityId,
-                status = activity.status
+                isCompleted = activity.status == ActivityLifecycleStatus.COMPLETED
             )
         }
         current = currentSnapshots.firstOrNull()
