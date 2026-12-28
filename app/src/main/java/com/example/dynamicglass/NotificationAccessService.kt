@@ -278,7 +278,7 @@ class NotificationAccessService : NotificationListenerService() {
         } catch (_: Exception) { sbn.packageName }
         val isCall = notification.category == Notification.CATEGORY_CALL && sbn.isOngoing
         // Keep ordinary actions and text-reply actions, but never expose data-only inputs.
-        val actions = notification.actions.orEmpty().mapNotNull { action ->
+        val actionCandidates = notification.actions.orEmpty().mapNotNull { action ->
             val label = action.title?.toString()?.trim().orEmpty()
             val pendingIntent = action.actionIntent ?: return@mapNotNull null
             if (label.isBlank()) return@mapNotNull null
@@ -292,7 +292,12 @@ class NotificationAccessService : NotificationListenerService() {
                 requiresReply = requiresReply,
                 remoteInputs = remoteInputs
             )
-        }.take(2)
+        }
+        // Keep the UI's two-action limit, but do not discard a reply action
+        // merely because the notification placed ordinary actions before it.
+        val actions = NoticeActionSelectionPolicy
+            .selectIndices(actionCandidates.map { it.requiresReply }, maxActions = 2)
+            .map(actionCandidates::get)
         val appIcon = try {
             val appDrawable = try { packageManager.getApplicationIcon(sbn.packageName) }
                 catch (_: Exception) { notification.smallIcon?.loadDrawable(this) }
