@@ -218,16 +218,7 @@ class IslandView(context: Context) : View(context) {
                 // old drag target (or its rollback) to the newly active session.
                 resetMediaSeekGesture()
             }
-            val currentNotice = NotificationStore.queueSnapshot().current
-            val replyDialog = inlineReplyDialog
-            if (replyDialog != null) {
-                val replyAction = inlineReplyActionIndex?.let { currentNotice?.actions?.getOrNull(it) }
-                if (currentNotice?.key != inlineReplyNoticeKey ||
-                    currentNotice?.timestamp != inlineReplyNoticeTimestamp ||
-                    replyAction?.pendingIntent != inlineReplyPendingIntent) {
-                    dismissInlineReplyDialog()
-                }
-            }
+            dismissInlineReplyDialogIfStale()
             val previousNotice = observedNoticeSnapshot
             if (currentNotice?.key != previousNotice?.key) {
                 observedNoticeSnapshot = currentNotice
@@ -420,6 +411,9 @@ class IslandView(context: Context) : View(context) {
     fun resumeAnimation() {
         if (!isPaused) return
         isPaused = false
+        // Notification updates can arrive while rendering is paused. Revalidate
+        // any open reply dialog before it becomes interactive again.
+        dismissInlineReplyDialogIfStale()
         syncPlaybackStateTransition()
         syncLiveActivitySelection()
         syncPrimaryActivityTransition()
@@ -2471,6 +2465,26 @@ class IslandView(context: Context) : View(context) {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
             Toast.makeText(context, "通知操作已失效，请重新通知", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dismissInlineReplyDialogIfStale() {
+        if (inlineReplyDialog == null) return
+        val currentNotice = NotificationStore.getCurrent()
+        val actionIndex = inlineReplyActionIndex
+        val currentAction = actionIndex?.let { currentNotice?.actions?.getOrNull(it) }
+        val matchesCapturedReply = actionIndex != null &&
+            NotificationReplyPolicy.matchesCurrentNotice(
+                capturedKey = inlineReplyNoticeKey.orEmpty(),
+                capturedTimestamp = inlineReplyNoticeTimestamp ?: Long.MIN_VALUE,
+                capturedActionIndex = actionIndex,
+                currentKey = currentNotice?.key,
+                currentTimestamp = currentNotice?.timestamp,
+                currentActionCount = currentNotice?.actions?.size ?: 0
+            ) &&
+            currentAction?.pendingIntent == inlineReplyPendingIntent
+        if (!matchesCapturedReply) {
+            dismissInlineReplyDialog()
         }
     }
 
