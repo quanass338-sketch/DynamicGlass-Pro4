@@ -29,4 +29,18 @@ class LiveActivityIntentFactoryTest {
 
         assertEquals(MainActivity::class.java.name, intent.component?.className)
     }
+    @Test
+    fun missingSourcePackageHasNoLargeIconFallback() {
+        val context = RuntimeEnvironment.getApplication()
+        val icon = LiveActivityIntentFactory.loadSourceAppIcon(context, "com.example.missing.source")
+        assertEquals(null, icon)
+    }
+
+    @Test
+    fun blankSourcePackageHasNoLargeIcon() {
+        val context = RuntimeEnvironment.getApplication()
+        val icon = LiveActivityIntentFactory.loadSourceAppIcon(context, "")
+        assertEquals(null, icon)
+    }
+
 }
