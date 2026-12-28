@@ -63,7 +63,7 @@ object IslandActivityScheduler {
 
 
     /** Current live-activity candidates for the independent main/secondary activity slots. */
-    fun liveActivitySlots(): LiveActivitySlots =
+    internal fun liveActivitySlots(): LiveActivitySlots =
         LiveActivitySlotScheduler.resolve(LiveActivityStore.snapshots())
 
     fun isCallDominant(): Boolean = primaryActivity() == Activity.CALL
