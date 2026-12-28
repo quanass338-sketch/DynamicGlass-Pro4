@@ -2388,9 +2388,10 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun executeNoticeAction(index: Int) {
-        val action = NotificationStore.getCurrent()?.actions?.getOrNull(index) ?: return
+        val notice = NotificationStore.getCurrent() ?: return
+        val action = notice.actions.getOrNull(index) ?: return
         if (action.requiresReply && action.remoteInputs.isNotEmpty()) {
-            showInlineReply(action)
+            showInlineReply(action, notice.key, notice.timestamp, index)
             return
         }
         try {
@@ -2401,19 +2402,24 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
-    private fun showInlineReply(action: NoticeAction) {
+    private fun showInlineReply(
+        action: NoticeAction,
+        noticeKey: String,
+        noticeTimestamp: Long,
+        actionIndex: Int
+    ) {
         val remoteInput = action.remoteInputs.firstOrNull() ?: return
         val choices = remoteInput.choices
         if (!remoteInput.allowFreeFormInput && !choices.isNullOrEmpty()) {
-            AlertDialog.Builder(context)
+            val dialog = AlertDialog.Builder(context)
                 .setTitle("选择回复")
-                .setItems(choices) { _, which -> sendRemoteReply(action, remoteInput, choices[which]) }
+                .setItems(choices) { _, which ->
+                    sendRemoteReply(action, remoteInput, choices[which], noticeKey, noticeTimestamp, actionIndex)
+                }
                 .setNegativeButton("取消", null)
                 .create()
-                .also { dialog ->
-                    dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-                    dialog.show()
-                }
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+            dialog.show()
             return
         }
 
@@ -2429,12 +2435,12 @@ class IslandView(context: Context) : View(context) {
             .setNegativeButton("取消", null)
             .setPositiveButton("发送", null)
             .create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = input.text?.toString()?.trim().orEmpty()
                 if (value.isNotEmpty()) {
-                    sendRemoteReply(action, remoteInput, value)
+                    sendRemoteReply(action, remoteInput, value, noticeKey, noticeTimestamp, actionIndex)
                     dialog.dismiss()
                 } else {
                     input.error = "请输入回复内容"
@@ -2444,7 +2450,27 @@ class IslandView(context: Context) : View(context) {
         dialog.show()
     }
 
-    private fun sendRemoteReply(action: NoticeAction, remoteInput: RemoteInput, value: CharSequence) {
+    private fun sendRemoteReply(
+        action: NoticeAction,
+        remoteInput: RemoteInput,
+        value: CharSequence,
+        noticeKey: String,
+        noticeTimestamp: Long,
+        actionIndex: Int
+    ) {
+        val currentNotice = NotificationStore.getCurrent()
+        if (!NotificationReplyPolicy.matchesCurrentNotice(
+                capturedKey = noticeKey,
+                capturedTimestamp = noticeTimestamp,
+                capturedActionIndex = actionIndex,
+                currentKey = currentNotice?.key,
+                currentTimestamp = currentNotice?.timestamp,
+                currentActionCount = currentNotice?.actions?.size ?: 0
+            ) || currentNotice?.actions?.getOrNull(actionIndex)?.pendingIntent != action.pendingIntent
+        ) {
+            Toast.makeText(context, "原通知已更新或失效，请重新打开回复", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
             val fillInIntent = Intent()
             val results = Bundle().apply {
