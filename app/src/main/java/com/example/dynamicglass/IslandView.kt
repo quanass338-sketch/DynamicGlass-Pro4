@@ -172,6 +172,7 @@ class IslandView(context: Context) : View(context) {
     private var outgoingActivityLabel: String? = null
     private var activityTransitionProgress = 1f
     private var activityTransitionAnimator: ValueAnimator? = null
+    private var selectedLiveActivityKey: String? = null
 
     private fun closeGroupPickerWhenNotificationIsNotPrimary() {
         if (groupPickerOpen &&
@@ -1024,8 +1025,17 @@ class IslandView(context: Context) : View(context) {
         canvas.restoreToCount(save)
     }
 
+    private fun liveActivityKey(activity: LiveActivityStore.Snapshot): String =
+        "${activity.packageName}|${activity.category}"
+
     private fun drawExpandedLiveActivity(canvas: Canvas) {
-        val activity = LiveActivityStore.snapshot() ?: return
+        val activities = LiveActivityStore.snapshots()
+        if (activities.isEmpty()) return
+        val selectedIndex = activities.indexOfFirst {
+            liveActivityKey(it) == selectedLiveActivityKey
+        }.takeIf { it >= 0 } ?: 0
+        val activity = activities[selectedIndex]
+        selectedLiveActivityKey = liveActivityKey(activity)
         controlPaint.color = Color.rgb(12, 13, 16)
         controlPaint.alpha = 255
         val panel = RectF(dp(12f), dp(10f), width - dp(12f), height - dp(10f))
@@ -1090,7 +1100,11 @@ class IslandView(context: Context) : View(context) {
 
         textPaint.color = Color.rgb(190, 195, 205)
         textPaint.textSize = dp(9f)
-        canvas.drawText(fitText(activity.category, width - dp(68f), textPaint), dp(58f), dp(40f), textPaint)
+        canvas.drawText(fitText(activity.category, width - dp(104f), textPaint), dp(58f), dp(40f), textPaint)
+        textPaint.textAlign = Paint.Align.RIGHT
+        textPaint.textSize = dp(9f)
+        canvas.drawText("${selectedIndex + 1}/${activities.size}", width - dp(20f), dp(40f), textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
 
         textPaint.color = Color.WHITE
         textPaint.textSize = dp(15f)
@@ -1114,8 +1128,8 @@ class IslandView(context: Context) : View(context) {
 
         // Keep the highest-priority activity prominent and show the next
         // queued activity in a compact second row instead of discarding it.
-        val nextActivity = LiveActivityStore.snapshots().getOrNull(1)
-        if (nextActivity != null) {
+        val nextActivity = activities.getOrNull((selectedIndex + 1) % activities.size)
+        if (activities.size > 1 && nextActivity != null) {
             val row = RectF(dp(14f), dp(138f), width - dp(14f), dp(170f))
             controlPaint.color = Color.rgb(35, 38, 45)
             controlPaint.alpha = 255
@@ -1894,6 +1908,30 @@ class IslandView(context: Context) : View(context) {
                 invalidate()
                 val dx = event.x - downX
                 val dy = event.y - downY
+
+                // Live-activity paging owns horizontal swipes only while its
+                // expanded panel is visible. Vertical gestures, notification
+                // detail scrolling, media seeking and the group picker retain
+                // their existing handlers.
+                if (expanded && !groupPickerOpen && !noticeDetailExpanded &&
+                    !isSeekingMedia &&
+                    IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+                    val activities = LiveActivityStore.snapshots()
+                    val horizontalCandidate = abs(dx) > dp(18f) && abs(dx) > abs(dy) * 1.25f
+                    if (activities.size > 1 && horizontalCandidate) {
+                        val direction = LiveActivitySwipePolicy.direction(dx, dy, dp(48f), 1.25f)
+                        if (direction != 0) {
+                            val currentIndex = activities.indexOfFirst {
+                                liveActivityKey(it) == selectedLiveActivityKey
+                            }.takeIf { it >= 0 } ?: 0
+                            val nextIndex = (currentIndex + direction + activities.size) % activities.size
+                            selectedLiveActivityKey = liveActivityKey(activities[nextIndex])
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            invalidate()
+                        }
+                        return true
+                    }
+                }
 
                 if (expanded && groupPickerOpen &&
                     downY in dp(76f)..dp(204f) &&
