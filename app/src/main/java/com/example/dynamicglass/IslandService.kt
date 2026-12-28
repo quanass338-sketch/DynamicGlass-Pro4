@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -402,10 +403,7 @@ class IslandService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("${presentation.category} · ${presentation.stage}")
             .setContentText(presentation.detail.ifBlank { presentation.stage })
-            .setStyle(
-                androidx.core.app.NotificationCompat.BigTextStyle()
-                    .bigText(presentation.detail.ifBlank { presentation.stage })
-            )
+            .setStyle(buildLiveUpdateProgressStyle(presentation))
             .setContentIntent(openApp)
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
@@ -426,6 +424,39 @@ class IslandService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Could not post lock-screen Live Update", e)
         }
+    }
+
+    /**
+     * Use the platform Live Update progress template for active delivery and ride stages.
+     * Navigation stays indeterminate because the accessibility snapshot does not contain
+     * a reliable total route length or measured route completion.
+     */
+    private fun buildLiveUpdateProgressStyle(
+        presentation: LiveActivityPresentation
+    ): androidx.core.app.NotificationCompat.ProgressStyle {
+        val style = androidx.core.app.NotificationCompat.ProgressStyle()
+        val accent = when (presentation.category) {
+            "外卖" -> Color.rgb(255, 149, 0)
+            "打车" -> Color.rgb(48, 132, 255)
+            else -> Color.rgb(142, 142, 147)
+        }
+        style.addProgressSegment(
+            androidx.core.app.NotificationCompat.ProgressStyle.Segment(100).setColor(accent)
+        )
+        val progress = presentation.stageProgress
+        if (progress == null) {
+            style.setProgressIndeterminate(true)
+        } else {
+            style.setProgress(progress)
+            listOf(20, 40, 60, 80).forEach { position ->
+                style.addProgressPoint(
+                    androidx.core.app.NotificationCompat.ProgressStyle.Point(position)
+                        .setColor(Color.WHITE)
+                )
+            }
+        }
+        style.setStyledByProgress(true)
+        return style
     }
 
     private fun resolveFallbackContent(): Pair<String, String> {
