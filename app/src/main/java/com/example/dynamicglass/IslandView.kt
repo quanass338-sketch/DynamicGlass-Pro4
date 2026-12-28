@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.app.AlertDialog
+import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -164,6 +165,10 @@ class IslandView(context: Context) : View(context) {
     }
 
     private var pressedTarget = TouchTarget.NONE
+    private var pressedNoticeKey: String? = null
+    private var pressedNoticeTimestamp: Long? = null
+    private var pressedNoticeActionIndex: Int? = null
+    private var pressedNoticeActionIntent: PendingIntent? = null
     private var isSeekingMedia = false
     private var seekPreviewPositionMs = 0L
     private var seekStartPositionMs = 0L
@@ -2112,6 +2117,18 @@ class IslandView(context: Context) : View(context) {
                     .getBoolean("bottom_position", false)
                 notificationShadeGesture.begin(bottomPosition, downX, downY, dp(24f))
                 pressedTarget = hitTest(event.x, event.y)
+                clearPressedNoticeAction()
+                if (pressedTarget == TouchTarget.ACTION_ONE || pressedTarget == TouchTarget.ACTION_TWO) {
+                    val notice = NotificationStore.getCurrent()
+                    val actionIndex = if (pressedTarget == TouchTarget.ACTION_ONE) 0 else 1
+                    val action = notice?.actions?.getOrNull(actionIndex)
+                    if (notice != null && action != null) {
+                        pressedNoticeKey = notice.key
+                        pressedNoticeTimestamp = notice.timestamp
+                        pressedNoticeActionIndex = actionIndex
+                        pressedNoticeActionIntent = action.pendingIntent
+                    }
+                }
                 if (pressedTarget == TouchTarget.CAPSULE) animateCapsulePress(true)
                 invalidate()
                 if (pressedTarget == TouchTarget.MEDIA_SEEK) {
@@ -2152,6 +2169,7 @@ class IslandView(context: Context) : View(context) {
                     resetMediaSeekGesture()
                 }
                 pressedTarget = TouchTarget.NONE
+                clearPressedNoticeAction()
                 invalidate()
                 return true
             }
@@ -2175,7 +2193,12 @@ class IslandView(context: Context) : View(context) {
                     return true
                 }
                 val target = pressedTarget
+                val actionKey = pressedNoticeKey
+                val actionTimestamp = pressedNoticeTimestamp
+                val actionIndex = pressedNoticeActionIndex
+                val actionPendingIntent = pressedNoticeActionIntent
                 pressedTarget = TouchTarget.NONE
+                clearPressedNoticeAction()
                 invalidate()
                 val dx = event.x - downX
                 val dy = event.y - downY
@@ -2342,8 +2365,8 @@ class IslandView(context: Context) : View(context) {
                     TouchTarget.NOTICE_NEXT -> animateNoticeChange(true)
                     TouchTarget.CURRENT_NOTICE_CARD -> animateNoticeCardSelection(false)
                     TouchTarget.NEXT_NOTICE_CARD -> animateNoticeCardSelection(true)
-                    TouchTarget.ACTION_ONE -> executeNoticeAction(0)
-                    TouchTarget.ACTION_TWO -> executeNoticeAction(1)
+                    TouchTarget.ACTION_ONE -> executeNoticeAction(0, actionKey, actionTimestamp, actionIndex, actionPendingIntent)
+                    TouchTarget.ACTION_TWO -> executeNoticeAction(1, actionKey, actionTimestamp, actionIndex, actionPendingIntent)
                     TouchTarget.UNDO_DISMISS -> NotificationStore.undoDismiss()
                     TouchTarget.TIMER_TOGGLE -> {
                         if (TimerStore.state == TimerStore.State.FINISHED) TimerStore.reset() else TimerStore.toggle()
@@ -2402,9 +2425,32 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
-    private fun executeNoticeAction(index: Int) {
-        val notice = NotificationStore.getCurrent() ?: return
-        val action = notice.actions.getOrNull(index) ?: return
+    private fun clearPressedNoticeAction() {
+        pressedNoticeKey = null
+        pressedNoticeTimestamp = null
+        pressedNoticeActionIndex = null
+        pressedNoticeActionIntent = null
+    }
+
+    private fun executeNoticeAction(
+        index: Int,
+        capturedKey: String?,
+        capturedTimestamp: Long?,
+        capturedActionIndex: Int?,
+        capturedPendingIntent: PendingIntent?
+    ) {
+        val notice = NotificationStore.getCurrent()
+        val action = notice?.actions?.getOrNull(index)
+        if (capturedKey == null || capturedTimestamp == null || capturedActionIndex != index ||
+            capturedPendingIntent == null ||
+            !NotificationActionPolicy.matchesPressedAction(
+                capturedKey, capturedTimestamp, capturedActionIndex,
+                notice?.key, notice?.timestamp, notice?.actions?.size ?: 0
+            ) || action?.pendingIntent != capturedPendingIntent
+        ) {
+            Toast.makeText(context, "通知已切换或更新，请重新点击操作", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (action.requiresReply && action.remoteInputs.isNotEmpty()) {
             showInlineReply(action, notice.key, notice.timestamp, index)
             return
