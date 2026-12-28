@@ -2177,6 +2177,7 @@ class IslandView(context: Context) : View(context) {
                 if (notificationShadeGesture.isConsuming) {
                     notificationShadeGesture.reset()
                     pressedTarget = TouchTarget.NONE
+                    clearPressedNoticeAction()
                     animateCapsulePress(false)
                     invalidate()
                     return true
@@ -2190,6 +2191,7 @@ class IslandView(context: Context) : View(context) {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
                     resetMediaSeekGesture()
+                    clearPressedNoticeAction()
                     return true
                 }
                 val target = pressedTarget
@@ -2441,12 +2443,13 @@ class IslandView(context: Context) : View(context) {
     ) {
         val notice = NotificationStore.getCurrent()
         val action = notice?.actions?.getOrNull(index)
-        if (capturedKey == null || capturedTimestamp == null || capturedActionIndex != index ||
-            capturedPendingIntent == null ||
+        if (notice == null || action == null ||
+            capturedKey == null || capturedTimestamp == null ||
+            capturedActionIndex != index || capturedPendingIntent == null ||
             !NotificationActionPolicy.matchesPressedAction(
                 capturedKey, capturedTimestamp, capturedActionIndex,
-                notice?.key, notice?.timestamp, notice?.actions?.size ?: 0
-            ) || action?.pendingIntent != capturedPendingIntent
+                notice.key, notice.timestamp, notice.actions.size
+            ) || action.pendingIntent != capturedPendingIntent
         ) {
             Toast.makeText(context, "通知已切换或更新，请重新点击操作", Toast.LENGTH_SHORT).show()
             return
