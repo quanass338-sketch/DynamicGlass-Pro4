@@ -36,4 +36,29 @@ class IslandTouchRoutingPolicyTest {
         assertFalse(IslandTouchRoutingPolicy.ownsDedicatedLiveActivityPanel(IslandActivityScheduler.Activity.PLAYING_MEDIA))
         assertFalse(IslandTouchRoutingPolicy.ownsDedicatedLiveActivityPanel(IslandActivityScheduler.Activity.NOTIFICATION))
     }
+    @Test
+    fun otpCopyIsUnavailableWhenTimerPanelHidesOtpRow() {
+        assertTrue(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.IDLE, "482913"))
+        assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.RUNNING, "482913"))
+        assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.PAUSED, "482913"))
+        assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.FINISHED, "482913"))
+        assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.IDLE, null))
+        assertFalse(IslandTouchRoutingPolicy.showsOtpPanel(TimerStore.State.IDLE, ""))
+    }
+
+    @Test
+    fun notificationGroupPickerCannotReceiveTouchesUnderOtherPanels() {
+        assertTrue(IslandTouchRoutingPolicy.ownsNotificationGroupPicker(IslandActivityScheduler.Activity.NOTIFICATION))
+        listOf(
+            IslandActivityScheduler.Activity.CALL,
+            IslandActivityScheduler.Activity.TIMER,
+            IslandActivityScheduler.Activity.PLAYING_MEDIA,
+            IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+            IslandActivityScheduler.Activity.OTP,
+            IslandActivityScheduler.Activity.PAUSED_MEDIA
+        ).forEach {
+            assertFalse("$it must not own the group picker", IslandTouchRoutingPolicy.ownsNotificationGroupPicker(it))
+        }
+    }
+
 }

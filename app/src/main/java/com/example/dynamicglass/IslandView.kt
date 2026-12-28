@@ -1988,9 +1988,13 @@ class IslandView(context: Context) : View(context) {
         return when {
             TimerStore.state != TimerStore.State.IDLE && timerResetRect.contains(x, y) -> TouchTarget.TIMER_RESET
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
-            otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY
+            otpRect.contains(x, y) && IslandTouchRoutingPolicy.showsOtpPanel(
+                TimerStore.state, NotificationStore.getCurrent()?.otpCode
+            ) -> TouchTarget.OTP_COPY
             undoRect.contains(x, y) && NotificationStore.hasUndo() -> TouchTarget.UNDO_DISMISS
-            groupPickerOpen && groupPickerRowRects.any { it.contains(x, y) } -> TouchTarget.GROUP_PICKER_ROW
+            groupPickerOpen &&
+                IslandTouchRoutingPolicy.ownsNotificationGroupPicker(primaryActivity) &&
+                groupPickerRowRects.any { it.contains(x, y) } -> TouchTarget.GROUP_PICKER_ROW
             groupFilterRect.contains(x, y) && NotificationStore.appGroups().isNotEmpty() -> TouchTarget.GROUP_FILTER
             appLaunchRect.contains(x, y) && !NotificationStore.getCurrent()?.packageName.isNullOrBlank() -> TouchTarget.OPEN_NOTICE_APP
             currentNoticeCardRect.contains(x, y) && NotificationStore.getCount() > 0 &&
