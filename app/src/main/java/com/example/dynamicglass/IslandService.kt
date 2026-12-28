@@ -405,6 +405,7 @@ class IslandService : Service() {
         )
         val notification = androidx.core.app.NotificationCompat.Builder(this, LIVE_UPDATE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setLargeIcon(LiveActivityIntentFactory.loadSourceAppIcon(this, snapshot.packageName))
             .setContentTitle("${presentation.category} · ${presentation.stage}")
             .setContentText(presentation.detail.ifBlank { presentation.stage })
             .setStyle(buildLiveUpdateProgressStyle(presentation))
