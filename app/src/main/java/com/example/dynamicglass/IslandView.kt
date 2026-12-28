@@ -1452,43 +1452,10 @@ class IslandView(context: Context) : View(context) {
                 dp(32f), secondaryPaint)
         }
 
-        if (!callDominant) {
-            val displayedPosition = if (isSeekingMedia) seekPreviewPositionMs else MediaBridge.getCurrentPositionMs()
-            val progress = if (MediaBridge.durationMs > 0L) {
-                (displayedPosition.toFloat() / MediaBridge.durationMs.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-            val progressCenterY = mediaProgressRect.centerY()
-            val trackHalfHeight = dp(if (isSeekingMedia) 1.5f else 1f)
-            val trackRect = RectF(
-                mediaProgressRect.left,
-                progressCenterY - trackHalfHeight,
-                mediaProgressRect.right,
-                progressCenterY + trackHalfHeight
-            )
-            controlPaint.alpha = if (isSeekingMedia) 112 else 72
-            canvas.drawRoundRect(trackRect, trackHalfHeight, trackHalfHeight, controlPaint)
-            if (progress > 0f && mediaProgressRect.width() > 0f) {
-                val progressRight = mediaProgressRect.left + mediaProgressRect.width() * progress
-                canvas.drawRoundRect(
-                    mediaProgressRect.left, progressCenterY - trackHalfHeight,
-                    progressRight, progressCenterY + trackHalfHeight,
-                    trackHalfHeight, trackHalfHeight, accentPaint
-                )
-            }
-            if (isSeekingMedia && mediaProgressRect.width() > 0f) {
-                // Fill and thumb share the exact preview fraction, so the thumb
-                // never trails behind the finger during a drag.
-                val thumbX = mediaProgressRect.left + mediaProgressRect.width() * progress
-                accentPaint.color = Color.WHITE
-                canvas.drawCircle(thumbX, progressCenterY, dp(4f), accentPaint)
-                accentPaint.color = GlassTheme.getCurrent(context).accentColor
-                canvas.drawCircle(thumbX, progressCenterY, dp(2f), accentPaint)
-            }
-            drawControl(canvas, prevMediaRect, "‹", MediaBridge.canSkipPrev)
-            drawControl(canvas, playMediaRect, if (MediaBridge.isPlaying) "Ⅱ" else "▶",
-                if (MediaBridge.isPlaying) MediaBridge.canPause else MediaBridge.canPlay)
-            drawControl(canvas, nextMediaRect, "›", MediaBridge.canSkipNext)
-        }
+        // Media controls are rendered only by drawExpandedMediaShowcase().
+        // Secondary media sessions must not leave active controls in timer,
+        // OTP, call, or notification panels.
+
 
         canvas.drawLine(dp(12f), dp(43f), width - dp(12f), dp(43f), dividerPaint)
 
@@ -2019,10 +1986,6 @@ class IslandView(context: Context) : View(context) {
             }
         }
         return when {
-            !IslandActivityScheduler.isCallDominant() && prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
-            !IslandActivityScheduler.isCallDominant() && playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
-            !IslandActivityScheduler.isCallDominant() && nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
-            !IslandActivityScheduler.isCallDominant() && mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek && MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
             TimerStore.state != TimerStore.State.IDLE && timerResetRect.contains(x, y) -> TouchTarget.TIMER_RESET
             TimerStore.state != TimerStore.State.IDLE && timerToggleRect.contains(x, y) -> TouchTarget.TIMER_TOGGLE
             otpRect.contains(x, y) && NotificationStore.getCurrent()?.otpCode != null -> TouchTarget.OTP_COPY

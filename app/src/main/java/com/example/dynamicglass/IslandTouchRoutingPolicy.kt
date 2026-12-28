@@ -11,4 +11,8 @@ object IslandTouchRoutingPolicy {
 
     fun ownsDedicatedLiveActivityPanel(primaryActivity: IslandActivityScheduler.Activity): Boolean =
         primaryActivity == IslandActivityScheduler.Activity.LIVE_ACTIVITY
+
+    /** Media transport and seek targets are exclusive to the media showcase. */
+    fun allowsMediaControls(primaryActivity: IslandActivityScheduler.Activity): Boolean =
+        usesMediaShowcase(primaryActivity)
 }
