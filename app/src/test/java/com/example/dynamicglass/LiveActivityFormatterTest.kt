@@ -61,6 +61,16 @@ class LiveActivityFormatterTest {
     }
 
     @Test
+    fun mapsDeliveryAndRideStagesToDiscreteProgressWithoutInventingNavigationPercent() {
+        assertEquals(20, LiveActivityFormatter.stageProgress("外卖", "商家备餐中"))
+        assertEquals(75, LiveActivityFormatter.stageProgress("外卖", "骑手配送中"))
+        assertEquals(90, LiveActivityFormatter.stageProgress("外卖", "即将送达"))
+        assertEquals(30, LiveActivityFormatter.stageProgress("打车", "司机接驾中"))
+        assertEquals(75, LiveActivityFormatter.stageProgress("打车", "行程中"))
+        assertEquals(null, LiveActivityFormatter.stageProgress("导航", "即将右转"))
+    }
+
+    @Test
     fun keepsFallbackForUnrecognizedAppText() {
         val result = LiveActivityFormatter.format(
             snapshot("com.sankuai.meituan", "外卖", "订单状态正在更新")
