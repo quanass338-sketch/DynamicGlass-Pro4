@@ -192,6 +192,7 @@ class IslandView(context: Context) : View(context) {
             syncAlbumArtTransition()
             syncPlaybackStateTransition()
             syncPrimaryActivityTransition()
+            syncLiveActivitySelection()
             if (isSeekingMedia && !isSeekSessionCurrent()) {
                 // The media session or track changed mid-gesture. Do not send the
                 // old drag target (or its rollback) to the newly active session.
@@ -323,6 +324,7 @@ class IslandView(context: Context) : View(context) {
         LiveActivityStore.addListener(stateUpdateListener)
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
+        syncLiveActivitySelection()
         syncPrimaryActivityTransition()
         scheduleAnimationLoop()
     }
@@ -384,6 +386,7 @@ class IslandView(context: Context) : View(context) {
         if (!isPaused) return
         isPaused = false
         syncPlaybackStateTransition()
+        syncLiveActivitySelection()
         syncPrimaryActivityTransition()
         val currentNotice = NotificationStore.queueSnapshot().current
         val previousNotice = observedNoticeSnapshot
@@ -1035,6 +1038,43 @@ class IslandView(context: Context) : View(context) {
     private fun liveActivityKey(activity: LiveActivityStore.Snapshot): String =
         "${activity.packageName}|${activity.category}"
 
+    /**
+     * Keep the selected page tied to a live queue key, not to a stale list index.
+     * Queue updates arrive through LiveActivityStore's listener; doing this here
+     * avoids starting animations from onDraw and preserves a still-valid selection
+     * when priorities reorder the queue.
+     */
+    private fun syncLiveActivitySelection() {
+        val activities = LiveActivityStore.snapshots()
+        val keys = activities.map(::liveActivityKey)
+        val resolvedKey = LiveActivitySelectionPolicy.resolve(selectedLiveActivityKey, keys)
+        if (resolvedKey == selectedLiveActivityKey) return
+
+        if (resolvedKey == null) {
+            liveActivityPageAnimator?.cancel()
+            liveActivityPageAnimator = null
+            selectedLiveActivityKey = null
+            liveActivityTransitionProgress = 1f
+            liveActivityTransitionOffset = 0f
+            invalidate()
+            return
+        }
+
+        val replacement = activities.firstOrNull { liveActivityKey(it) == resolvedKey } ?: return
+        if (selectedLiveActivityKey == null) {
+            selectedLiveActivityKey = resolvedKey
+            liveActivityPageAnimator?.cancel()
+            liveActivityPageAnimator = null
+            liveActivityTransitionProgress = 1f
+            liveActivityTransitionOffset = 0f
+            invalidate()
+        } else {
+            // The selected activity disappeared. Move to the highest-priority
+            // remaining activity using the same short page-transition animation.
+            animateLiveActivitySelection(replacement, 1)
+        }
+    }
+
     private fun animateLiveActivitySelection(
         activity: LiveActivityStore.Snapshot,
         direction: Int
@@ -1091,7 +1131,6 @@ class IslandView(context: Context) : View(context) {
             liveActivityKey(it) == selectedLiveActivityKey
         }.takeIf { it >= 0 } ?: 0
         val activity = activities[selectedIndex]
-        selectedLiveActivityKey = liveActivityKey(activity)
         controlPaint.color = Color.rgb(12, 13, 16)
         controlPaint.alpha = 255
         val panel = RectF(dp(12f), dp(10f), width - dp(12f), height - dp(10f))
