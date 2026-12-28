@@ -135,22 +135,26 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     }
 }
 
-/** UI-facing compatibility facade; state transitions are owned by ActivityStateReducer. */
+/** UI-facing compatibility facade; collection transitions are owned by ActivityCollectionReducer. */
 object LiveActivityStore {
     data class Snapshot(
         val packageName: String,
         val category: String,
         val text: String,
         val updatedAt: Long,
-        val isForegroundContext: Boolean = true
+        val isForegroundContext: Boolean = true,
+        /** Stable provider identity; package-scoped because no reliable session ID is exposed. */
+        val activityId: String = packageName,
+        val status: ActivityLifecycleStatus = ActivityLifecycleStatus.ACTIVE
     )
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val expiryHandler = Handler(Looper.getMainLooper())
-    private val expiryRunnable = Runnable { snapshot() }
+    private val expiryRunnable = Runnable { snapshots() }
     private val lock = Any()
-    @Volatile private var reducerState = ActivityReducerState()
+    @Volatile private var collectionState = ActivityCollectionState()
     @Volatile private var current: Snapshot? = null
+    @Volatile private var currentSnapshots: List<Snapshot> = emptyList()
 
     fun addListener(listener: () -> Unit) { listeners.addIfAbsent(listener) }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
@@ -158,42 +162,43 @@ object LiveActivityStore {
     internal fun dispatch(event: ActivityEvent) {
         val changed: Boolean
         synchronized(lock) {
-            val previous = reducerState
-            reducerState = ActivityStateReducer.reduce(reducerState, event)
-            changed = previous.activity != reducerState.activity ||
-                previous.foregroundContext != reducerState.foregroundContext
-            if (changed) publishSnapshotLocked()
+            val previous = collectionState
+            collectionState = ActivityCollectionReducer.reduce(collectionState, event)
+            changed = previous != collectionState
+            if (changed) publishSnapshotsLocked()
             scheduleExpiryLocked()
         }
         if (changed) notifyListeners()
     }
 
-    /** Revalidate the cached activity and redraw attached island views after reconnect. */
+    /** Revalidate all cached activities and redraw attached island views after reconnect. */
     fun refresh() {
-        snapshot()
+        snapshots()
         notifyListeners()
     }
 
-    fun snapshot(): Snapshot? {
+    /** All currently retained activities, foreground-context match first. */
+    fun snapshots(): List<Snapshot> {
         val changed: Boolean
-        val result: Snapshot?
+        val result: List<Snapshot>
         synchronized(lock) {
-            val next = ActivityStateReducer.pruneExpired(
-                reducerState, SystemClock.elapsedRealtime()
+            val next = ActivityCollectionReducer.pruneExpired(
+                collectionState, SystemClock.elapsedRealtime()
             )
-            changed = next.activity != reducerState.activity
+            changed = next.activities != collectionState.activities
             if (changed) {
-                reducerState = next
-                current = null
+                collectionState = next
+                publishSnapshotsLocked()
+                scheduleExpiryLocked()
             }
-            result = current
+            result = currentSnapshots
         }
-        if (changed) {
-            expiryHandler.removeCallbacks(expiryRunnable)
-            notifyListeners()
-        }
+        if (changed) notifyListeners()
         return result
     }
+
+    /** Backward-compatible primary activity accessor. */
+    fun snapshot(): Snapshot? = snapshots().firstOrNull()
 
     /** Compatibility entry point for any existing internal caller. */
     fun update(
@@ -231,15 +236,15 @@ object LiveActivityStore {
     fun clearIfPackageChanged(activePackageName: String) {
         val old = snapshot() ?: return
         if (old.packageName != activePackageName) {
-            // Keep the activity alive; foreground context is tracked independently.
+            val nowUptime = SystemClock.uptimeMillis()
             dispatch(
                 ActivityEventAdapter.adapt(
                     kind = ActivityEventAdapter.Kind.WINDOW_STATE,
                     packageName = activePackageName,
                     category = null,
                     safeText = null,
-                    eventTimeUptimeMs = SystemClock.uptimeMillis(),
-                    receivedAtUptimeMs = SystemClock.uptimeMillis(),
+                    eventTimeUptimeMs = nowUptime,
+                    receivedAtUptimeMs = nowUptime,
                     receivedAtElapsedMs = SystemClock.elapsedRealtime(),
                     windowId = null,
                     rootPackageName = null
@@ -250,32 +255,42 @@ object LiveActivityStore {
 
     private fun scheduleExpiryLocked() {
         expiryHandler.removeCallbacks(expiryRunnable)
-        val activity = reducerState.activity ?: return
         val now = SystemClock.elapsedRealtime()
-        val lastSeen = when (activity.status) {
-            ActivityLifecycleStatus.ACTIVE -> activity.lastSeenElapsedMs
-            ActivityLifecycleStatus.COMPLETED -> activity.completedAtElapsedMs
-                ?: activity.lastSeenElapsedMs
-        }
-        val ttl = when (activity.status) {
-            ActivityLifecycleStatus.ACTIVE -> ActivityStateReducer.DEFAULT_ACTIVE_TTL_MS
-            ActivityLifecycleStatus.COMPLETED -> ActivityStateReducer.DEFAULT_COMPLETED_RETENTION_MS
-        }
-        val remaining = (ttl - (now - lastSeen)).coerceAtLeast(1L)
-        expiryHandler.postDelayed(expiryRunnable, remaining)
+        val nextDelay = collectionState.activities.values.minOfOrNull { activity ->
+            val lastSeen = when (activity.status) {
+                ActivityLifecycleStatus.ACTIVE -> activity.lastSeenElapsedMs
+                ActivityLifecycleStatus.COMPLETED -> activity.completedAtElapsedMs
+                    ?: activity.lastSeenElapsedMs
+            }
+            val ttl = when (activity.status) {
+                ActivityLifecycleStatus.ACTIVE -> ActivityStateReducer.DEFAULT_ACTIVE_TTL_MS
+                ActivityLifecycleStatus.COMPLETED -> ActivityStateReducer.DEFAULT_COMPLETED_RETENTION_MS
+            }
+            (ttl - (now - lastSeen)).coerceAtLeast(1L)
+        } ?: return
+        expiryHandler.postDelayed(expiryRunnable, nextDelay)
     }
 
-    private fun publishSnapshotLocked() {
-        val activity = reducerState.activity
-        current = activity?.let {
+    private fun publishSnapshotsLocked() {
+        val foregroundPackage = collectionState.foregroundContext?.packageName
+        val nowWallClock = System.currentTimeMillis()
+        val ordered = collectionState.activities.values.sortedWith(
+            compareByDescending<ActivityState> { it.packageName == foregroundPackage }
+                .thenByDescending { it.status == ActivityLifecycleStatus.ACTIVE }
+                .thenByDescending { it.lastSeenElapsedMs }
+        )
+        currentSnapshots = ordered.map { activity ->
             Snapshot(
-                packageName = it.packageName,
-                category = it.category,
-                text = it.text,
-                updatedAt = System.currentTimeMillis(),
-                isForegroundContext = reducerState.foregroundContext?.packageName == it.packageName
+                packageName = activity.packageName,
+                category = activity.category,
+                text = activity.text,
+                updatedAt = nowWallClock,
+                isForegroundContext = activity.packageName == foregroundPackage,
+                activityId = activity.activityId,
+                status = activity.status
             )
         }
+        current = currentSnapshots.firstOrNull()
     }
 
     private fun notifyListeners() {
