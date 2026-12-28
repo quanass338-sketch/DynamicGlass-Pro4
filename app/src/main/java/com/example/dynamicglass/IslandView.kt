@@ -569,7 +569,9 @@ class IslandView(context: Context) : View(context) {
             rect.set(dp(12f), top, w - dp(12f), top + dp(22f))
         }
         noticeDetailRect.set(dp(34f), dp(72f), detailTextRight, dp(124f))
-        val mediaShowcase = expansionProgress > 0.5f && MediaBridge.hasActiveSession && !IslandActivityScheduler.isCallDominant()
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+        val mediaShowcase = expansionProgress > 0.5f &&
+            IslandTouchRoutingPolicy.usesMediaShowcase(primaryActivity)
         if (mediaShowcase) {
             val controlY = dp(184f)
             val controlSize = dp(38f)
@@ -1383,13 +1385,14 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun drawExpanded(canvas: Canvas) {
-        val callDominant = IslandActivityScheduler.isCallDominant()
-        val mediaActive = MediaBridge.hasActiveSession && !callDominant
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+        val callDominant = primaryActivity == IslandActivityScheduler.Activity.CALL
+        val mediaActive = IslandTouchRoutingPolicy.usesMediaShowcase(primaryActivity)
         if (mediaActive) {
             drawExpandedMediaShowcase(canvas)
             return
         }
-        if (!callDominant && IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+        if (primaryActivity == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
             drawExpandedLiveActivity(canvas)
             return
         }
@@ -1996,6 +1999,25 @@ class IslandView(context: Context) : View(context) {
 
     private fun hitTest(x: Float, y: Float): TouchTarget {
         if (!expanded) return TouchTarget.CAPSULE
+        val primaryActivity = IslandActivityScheduler.primaryActivity()
+
+        // Dedicated panels own their full hit surface. Without this guard,
+        // notification rectangles can overlap the live-activity headline/status,
+        // and stale media rectangles can steal swipes from the activity pager.
+        if (primaryActivity == IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
+            return if (capsuleRect.contains(x, y)) TouchTarget.CAPSULE else TouchTarget.NONE
+        }
+        if (IslandTouchRoutingPolicy.usesMediaShowcase(primaryActivity)) {
+            return when {
+                prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
+                playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
+                nextMediaRect.contains(x, y) -> TouchTarget.MEDIA_NEXT
+                mediaProgressHitRect.contains(x, y) && MediaBridge.canSeek &&
+                    MediaBridge.durationMs > 0L -> TouchTarget.MEDIA_SEEK
+                capsuleRect.contains(x, y) -> TouchTarget.CAPSULE
+                else -> TouchTarget.NONE
+            }
+        }
         return when {
             !IslandActivityScheduler.isCallDominant() && prevMediaRect.contains(x, y) -> TouchTarget.MEDIA_PREV
             !IslandActivityScheduler.isCallDominant() && playMediaRect.contains(x, y) -> TouchTarget.MEDIA_PLAY
