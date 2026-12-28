@@ -89,98 +89,23 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
  * by the user's enabled AccessibilityService and does not require
  * SYSTEM_ALERT_WINDOW. All window creation happens with the service token.
  */
+/**
+ * Compatibility facade for the dedicated accessibility-window controller.
+ * Keeping this entry point avoids changing notification, service and UI callers.
+ */
 object AccessibilityIslandWindow {
-    @Volatile var view: IslandView? = null
-        private set
-    private var windowManager: WindowManager? = null
-    private var owner: DynamicGlassAccessibilityService? = null
-    private var params: WindowManager.LayoutParams? = null
+    private val controller = IslandWindowController()
 
-    @Synchronized
-    fun register(service: DynamicGlassAccessibilityService) {
-        owner = service
-        windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    }
+    val view: IslandView?
+        get() = controller.view
 
-    @Synchronized
-    fun attach(service: DynamicGlassAccessibilityService) {
-        if (view != null && owner === service && view?.isAttachedToWindow == true) return
-        detach()
-        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val island = IslandView(service)
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            setTitle("DynamicGlass Pro 5.0 Accessibility Island")
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
-                .getInt("island_offset_y_dp", 0).coerceIn(0, 36) *
-                service.resources.displayMetrics.density).toInt()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        wm.addView(island, lp)
-        owner = service
-        windowManager = wm
-        params = lp
-        view = island
-    }
-
-    @Synchronized
-    fun ensureAttached() {
-        val service = owner ?: return
-        if (view?.isAttachedToWindow != true) {
-            // The system may detach accessibility overlays across display sleep.
-            // Drop the stale reference and recreate the window with the live service token.
-            view = null
-            params = null
-            attach(service)
-        }
-    }
-
-    @Synchronized
-    fun updatePosition() {
-        val service = owner ?: return
-        val wm = windowManager ?: return
-        val lp = params ?: return
-        val island = view ?: return
-        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        lp.y = (service.getSharedPreferences(GlassTheme.PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt("island_offset_y_dp", 0).coerceIn(0, 36) *
-            service.resources.displayMetrics.density).toInt()
-        runCatching { wm.updateViewLayout(island, lp) }
-    }
-
-    /** Forward the top-edge swipe to Android's native notification shade action. */
-    fun expandNotificationShade(): Boolean = owner?.expandNotificationShade() ?: false
-
-    @Synchronized
-    fun removeWindow() {
-        val island = view
-        if (island != null) {
-            island.pauseAnimation()
-            runCatching { windowManager?.removeView(island) }
-        }
-        view = null
-        params = null
-    }
-
-    @Synchronized
-    fun detach() {
-        removeWindow()
-        windowManager = null
-        owner = null
-    }
+    fun register(service: DynamicGlassAccessibilityService) = controller.register(service)
+    fun attach(service: DynamicGlassAccessibilityService) = controller.attach(service)
+    fun ensureAttached() = controller.ensureAttached()
+    fun updatePosition() = controller.updatePosition()
+    fun expandNotificationShade(): Boolean = controller.expandNotificationShade()
+    fun removeWindow() = controller.removeWindow()
+    fun detach() = controller.detach()
 }
 
 object LiveActivityStore {
