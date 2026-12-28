@@ -181,6 +181,26 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
         addFull(button("4. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        addFull(label("实时活动隐私控制", 17f))
+        addFull(CheckBox(this).apply {
+            text = "允许读取白名单应用的实时活动信息"
+            setTextColor(0xFFEAF3FF.toInt())
+            isChecked = prefs.getBoolean(ActivityReaderPrivacyPolicy.PREF_ENABLED, true)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean(ActivityReaderPrivacyPolicy.PREF_ENABLED, enabled).apply()
+                if (!enabled) LiveActivityStore.clear()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (enabled) "已恢复实时活动读取" else "已暂停读取并清除当前活动缓存",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+        addFull(label("暂停只影响音乐 / 外卖 / 打车 / 导航活动读取；胶囊窗口、通知接收和通知队列保持运行。", 12f, 0xFF8A9AB0.toInt()))
+        addFull(button("立即清除当前实时活动缓存") {
+            LiveActivityStore.clear()
+            Toast.makeText(this, "当前实时活动缓存已清除", Toast.LENGTH_SHORT).show()
+        })
         addFull(label("通知自动展开", 17f))
         addFull(CheckBox(this).apply {
             text = "启用白名单通知自动展开"

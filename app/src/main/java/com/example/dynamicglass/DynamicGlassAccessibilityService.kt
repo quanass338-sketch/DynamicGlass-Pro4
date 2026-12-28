@@ -63,17 +63,27 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
             AccessibilityIslandWindow.view?.collapseForOutsideTap()
         }
 
-        if (!ActivityAppAllowlist.isAllowed(this, packageName)) return
+        val prefs = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+        val readerEnabled = prefs.getBoolean(ActivityReaderPrivacyPolicy.PREF_ENABLED, true)
+        val appAllowed = ActivityAppAllowlist.isAllowed(this, packageName)
+        if (!ActivityReaderPrivacyPolicy.shouldRead(readerEnabled, appAllowed)) {
+            if (!appAllowed) LiveActivityStore.clearForPackage(packageName)
+            return
+        }
+        // Never consume AccessibilityEvent.text: some apps expose typed secrets
+        // there even when the source node is an editable/password field.
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return
+            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
 
         val category = ActivityAppAllowlist.apps.firstOrNull { it.packageName == packageName }?.categoryLabel ?: return
         val parts = LinkedHashSet<String>()
-        event.text.forEach { value -> value?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(parts::add) }
-        if (event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-            rootInActiveWindow?.let { root ->
-                try { collectVisibleLabels(root, parts, 0) } finally { root.recycle() }
+        rootInActiveWindow?.let { root ->
+            try {
+                if (root.packageName?.toString() == packageName) {
+                    collectVisibleLabels(root, parts, 0)
+                }
+            } finally {
+                root.recycle()
             }
         }
         val summary = parts.joinToString(" · ").take(320)
@@ -83,8 +93,9 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     private fun collectVisibleLabels(node: AccessibilityNodeInfo, output: MutableSet<String>, depth: Int) {
         if (depth > 8 || output.size >= 24 || node.isPassword || node.isEditable) return
         if (node.className?.toString()?.contains("EditText", ignoreCase = true) == true) return
-        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
-        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(output::add)
+        node.text?.toString()?.trim()?.takeIf(ActivityReaderPrivacyPolicy::isSafeLabel)?.let(output::add)
+        node.contentDescription?.toString()?.trim()
+            ?.takeIf(ActivityReaderPrivacyPolicy::isSafeLabel)?.let(output::add)
         for (index in 0 until minOf(node.childCount, 20)) {
             val child = node.getChild(index) ?: continue
             try { collectVisibleLabels(child, output, depth + 1) } finally { child.recycle() }
@@ -233,11 +244,15 @@ object LiveActivityStore {
         else -> 0
     }
 
+    fun clearForPackage(packageName: String) {
+        if (current?.packageName == packageName) clear()
+    }
+
     fun clear() {
         mainHandler.removeCallbacks(expiryRunnable)
+        terminalExpiresAt = null
         if (current == null) return
         current = null
-        terminalExpiresAt = null
         notifyListeners()
     }
 
