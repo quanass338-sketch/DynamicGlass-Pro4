@@ -66,7 +66,9 @@ internal data class ActivityState(
     val lastEventReceivedAtUptimeMs: Long,
     val lastSeenElapsedMs: Long,
     val completedAtElapsedMs: Long? = null,
-    val timestampQuality: ActivityTimestampQuality = ActivityTimestampQuality.EVENT_TIME
+    val timestampQuality: ActivityTimestampQuality = ActivityTimestampQuality.EVENT_TIME,
+    /** Stable package-scoped key; a provider session/order ID is not assumed. */
+    val activityId: String = packageName
 )
 
 /** Reducer output. Activity lifecycle and foreground-app context are independent. */
