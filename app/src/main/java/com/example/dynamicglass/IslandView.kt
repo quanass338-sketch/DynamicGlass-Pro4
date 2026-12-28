@@ -223,7 +223,7 @@ class IslandView(context: Context) : View(context) {
             if (replyDialog != null) {
                 val replyAction = inlineReplyActionIndex?.let { currentNotice?.actions?.getOrNull(it) }
                 if (currentNotice?.key != inlineReplyNoticeKey ||
-                    currentNotice.timestamp != inlineReplyNoticeTimestamp ||
+                    currentNotice?.timestamp != inlineReplyNoticeTimestamp ||
                     replyAction?.pendingIntent != inlineReplyPendingIntent) {
                     dismissInlineReplyDialog()
                 }
