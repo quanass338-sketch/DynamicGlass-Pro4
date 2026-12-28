@@ -391,7 +391,12 @@ class IslandService : Service() {
             lastLiveUpdateSignature = null
             return
         }
-        val presentation = LiveActivityFormatter.format(snapshot) ?: return
+        val presentation = LiveActivityFormatter.format(snapshot) ?: run {
+            // Do not leave a previous card visible if a snapshot is no longer renderable.
+            notificationManager.cancel(LIVE_UPDATE_NOTIFICATION_ID)
+            lastLiveUpdateSignature = null
+            return
+        }
         val signature = "${snapshot.packageName}|${snapshot.category}|${snapshot.text}"
         if (signature == lastLiveUpdateSignature) return
 
