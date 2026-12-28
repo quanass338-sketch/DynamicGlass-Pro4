@@ -28,6 +28,8 @@ class IslandService : Service() {
     private var isReceiverRegistered = false
     private var isBatteryReceiverRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Invalidates older delayed restores without cancelling unrelated Handler work.
+    private var restoreGeneration = 0
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,7 +51,10 @@ class IslandService : Service() {
                     scheduleIslandRestoreRetries()
                 }
                 Intent.ACTION_USER_PRESENT -> {
-                    mainHandler.postDelayed({ restoreIslandWindow() }, USER_PRESENT_RESTORE_DELAY_MS)
+                    val generation = ++restoreGeneration
+                    mainHandler.postDelayed({
+                        if (generation == restoreGeneration) restoreIslandWindow()
+                    }, USER_PRESENT_RESTORE_DELAY_MS)
                 }
             }
         }
@@ -123,9 +128,11 @@ class IslandService : Service() {
      * stale View reference does not recreate that window.
      */
     private fun scheduleIslandRestoreRetries() {
-        mainHandler.removeCallbacksAndMessages(null)
+        val generation = ++restoreGeneration
         listOf(650L, 1_400L, 2_600L).forEach { delay ->
-            mainHandler.postDelayed({ restoreIslandWindow() }, delay)
+            mainHandler.postDelayed({
+                if (generation == restoreGeneration) restoreIslandWindow()
+            }, delay)
         }
     }
 
@@ -231,6 +238,7 @@ class IslandService : Service() {
             catch (e: Exception) { Log.w(TAG, "unregisterReceiver failed", e) }
             isReceiverRegistered = false
         }
+        restoreGeneration++
         mainHandler.removeCallbacksAndMessages(null)
         islandView?.pauseAnimation()
         AccessibilityIslandWindow.removeWindow()

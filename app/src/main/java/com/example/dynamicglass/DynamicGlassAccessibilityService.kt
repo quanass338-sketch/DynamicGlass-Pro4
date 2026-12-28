@@ -16,6 +16,13 @@ import java.util.concurrent.CopyOnWriteArraySet
 
 /** User-enabled activity reader and accessibility-overlay host. */
 class DynamicGlassAccessibilityService : AccessibilityService() {
+    private val attachHandler = Handler(Looper.getMainLooper())
+    private var attachRetryIndex = 0
+    private val attachRetryDelaysMs = longArrayOf(250L, 700L, 1_600L, 3_200L)
+    private val attachRetryRunnable = Runnable {
+        if (IslandService.isRunning) attachIslandWindow()
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         AccessibilityIslandWindow.register(this)
@@ -25,10 +32,25 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     private fun attachIslandWindow() {
         try {
             AccessibilityIslandWindow.attach(this)
+            attachHandler.removeCallbacks(attachRetryRunnable)
+            attachRetryIndex = 0
             IslandService.onAccessibilityWindowAttached(AccessibilityIslandWindow.view)
         } catch (error: Exception) {
             Log.e("DynamicGlass-A11y", "Unable to attach accessibility island window", error)
+            scheduleAttachRetry()
         }
+    }
+
+    /**
+     * WindowManager can temporarily reject an accessibility overlay while the
+     * service token/display is settling. Retry a few times with bounded backoff;
+     * later screen lifecycle events remain the fallback after this short window.
+     */
+    private fun scheduleAttachRetry() {
+        if (!IslandService.isRunning || attachRetryIndex >= attachRetryDelaysMs.size) return
+        attachHandler.removeCallbacks(attachRetryRunnable)
+        val delay = attachRetryDelaysMs[attachRetryIndex++]
+        attachHandler.postDelayed(attachRetryRunnable, delay)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -77,6 +99,8 @@ class DynamicGlassAccessibilityService : AccessibilityService() {
     override fun onInterrupt() { LiveActivityStore.clear() }
 
     override fun onDestroy() {
+        attachHandler.removeCallbacks(attachRetryRunnable)
+        attachRetryIndex = 0
         AccessibilityIslandWindow.detach()
         IslandService.stopForAccessibilityUnavailable()
         LiveActivityStore.clear()
