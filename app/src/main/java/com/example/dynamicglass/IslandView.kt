@@ -173,6 +173,9 @@ class IslandView(context: Context) : View(context) {
     private var activityTransitionProgress = 1f
     private var activityTransitionAnimator: ValueAnimator? = null
     private var selectedLiveActivityKey: String? = null
+    private var liveActivityPageAnimator: ValueAnimator? = null
+    private var liveActivityTransitionProgress = 1f
+    private var liveActivityTransitionOffset = 0f
 
     private fun closeGroupPickerWhenNotificationIsNotPrimary() {
         if (groupPickerOpen &&
@@ -352,6 +355,10 @@ class IslandView(context: Context) : View(context) {
         playbackTransitionProgress = 1f
         activityTransitionAnimator?.cancel()
         activityTransitionAnimator = null
+        liveActivityPageAnimator?.cancel()
+        liveActivityPageAnimator = null
+        liveActivityTransitionProgress = 1f
+        liveActivityTransitionOffset = 0f
         outgoingActivityLabel = null
         activityTransitionProgress = 1f
         capsulePressAnimator?.cancel()
@@ -1028,6 +1035,55 @@ class IslandView(context: Context) : View(context) {
     private fun liveActivityKey(activity: LiveActivityStore.Snapshot): String =
         "${activity.packageName}|${activity.category}"
 
+    private fun animateLiveActivitySelection(
+        activity: LiveActivityStore.Snapshot,
+        direction: Int
+    ) {
+        val nextKey = liveActivityKey(activity)
+        if (nextKey == selectedLiveActivityKey) return
+        selectedLiveActivityKey = nextKey
+        liveActivityPageAnimator?.cancel()
+        liveActivityPageAnimator = null
+        val entryDirection = if (direction >= 0) 1f else -1f
+        liveActivityTransitionProgress = 0f
+        liveActivityTransitionOffset = dp(22f) * entryDirection
+        if (!isAttachedToWindow) {
+            liveActivityTransitionProgress = 1f
+            liveActivityTransitionOffset = 0f
+            invalidate()
+            return
+        }
+        liveActivityPageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 210L
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { animator ->
+                if (liveActivityPageAnimator === this@apply) {
+                    liveActivityTransitionProgress = animator.animatedValue as Float
+                    liveActivityTransitionOffset =
+                        dp(22f) * entryDirection * (1f - liveActivityTransitionProgress)
+                    invalidate()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (liveActivityPageAnimator === this@apply) {
+                        liveActivityTransitionProgress = 1f
+                        liveActivityTransitionOffset = 0f
+                        liveActivityPageAnimator = null
+                        invalidate()
+                    }
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    if (liveActivityPageAnimator === this@apply) {
+                        liveActivityPageAnimator = null
+                    }
+                }
+            })
+            start()
+        }
+    }
+
     private fun drawExpandedLiveActivity(canvas: Canvas) {
         val activities = LiveActivityStore.snapshots()
         if (activities.isEmpty()) return
@@ -1040,6 +1096,11 @@ class IslandView(context: Context) : View(context) {
         controlPaint.alpha = 255
         val panel = RectF(dp(12f), dp(10f), width - dp(12f), height - dp(10f))
         canvas.drawRoundRect(panel, dp(22f), dp(22f), controlPaint)
+        val contentSave = canvas.saveLayerAlpha(
+            panel,
+            (180f + 75f * liveActivityTransitionProgress).toInt().coerceIn(0, 255)
+        )
+        canvas.translate(liveActivityTransitionOffset, 0f)
 
         // Category-specific motion is driven by the same local activity phase;
         // no network request or fabricated status transition is involved.
@@ -1147,6 +1208,7 @@ class IslandView(context: Context) : View(context) {
                 dp(24f), dp(164f), textPaint
             )
         }
+        canvas.restoreToCount(contentSave)
     }
 
     private fun drawExpanded(canvas: Canvas) {
@@ -1925,9 +1987,8 @@ class IslandView(context: Context) : View(context) {
                                 liveActivityKey(it) == selectedLiveActivityKey
                             }.takeIf { it >= 0 } ?: 0
                             val nextIndex = (currentIndex + direction + activities.size) % activities.size
-                            selectedLiveActivityKey = liveActivityKey(activities[nextIndex])
+                            animateLiveActivitySelection(activities[nextIndex], direction)
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            invalidate()
                         }
                         return true
                     }
