@@ -2349,15 +2349,25 @@ class IslandView(context: Context) : View(context) {
 
     private fun openCurrentNoticeApp() {
         val notice = NotificationStore.getCurrent() ?: return
-        NotificationStore.markRead(notice.key)
-        try {
-            notice.contentIntent?.send()
-            if (notice.contentIntent != null) {
+
+        // Prefer the notification's own PendingIntent: it may open a specific
+        // conversation, route, or activity rather than the app's home screen.
+        val contentIntent = notice.contentIntent
+        if (contentIntent != null) {
+            try {
+                contentIntent.send()
+                NotificationStore.markRead(notice.key)
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 return
+            } catch (_: Exception) {
+                // A notification can expire while its island card remains visible.
+                // Fall through to the app-launcher fallback below.
             }
-        } catch (_: Exception) {
-            // Some notifications expire while they remain visible in the island.
+        }
+
+        if (!NotificationLaunchPolicy.canUseLauncherFallback(notice.packageName, context.packageName)) {
+            Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
+            return
         }
 
         try {
@@ -2366,10 +2376,13 @@ class IslandView(context: Context) : View(context) {
                 Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
                 return
             }
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             context.startActivity(launchIntent)
+            NotificationStore.markRead(notice.key)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
+            // Android may reject a background activity launch. Never mark the
+            // notification read unless one of the launch paths actually succeeds.
             Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
         }
     }
