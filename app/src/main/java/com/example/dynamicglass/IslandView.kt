@@ -391,9 +391,13 @@ class IslandView(context: Context) : View(context) {
         secondaryLiveActivityTransitionGeneration++
         secondaryLiveActivityTransitionAnimator?.cancel()
         secondaryLiveActivityTransitionAnimator = null
+        secondaryLiveActivityTransitionProgress = 1f
+        lastSecondaryLiveActivityIdentity = null
         secondaryLiveActivityStageGeneration++
         secondaryLiveActivityStageAnimator?.cancel()
         secondaryLiveActivityStageAnimator = null
+        secondaryLiveActivityStageProgress = 1f
+        lastSecondaryLiveActivityStageIdentity = null
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
