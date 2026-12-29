@@ -669,10 +669,10 @@ class IslandView(context: Context) : View(context) {
         val collapsedAlpha = (255f * (1f - contentProgress)).toInt().coerceIn(0, 255)
         val expandedAlpha = (255f * contentProgress).toInt().coerceIn(0, 255)
 
-        // Both visual states stay clipped to the same black capsule silhouette.
+        // Clip both visual states to the same animated rounded capsule silhouette.
         if (collapsedAlpha > 0) {
             val save = canvas.saveLayerAlpha(capsuleRect, collapsedAlpha)
-            canvas.clipRect(capsuleRect)
+            canvas.clipRoundRect(capsuleRect, radius, radius)
             drawCollapsed(canvas)
             canvas.restoreToCount(save)
         }
@@ -688,7 +688,7 @@ class IslandView(context: Context) : View(context) {
             }
             val layerAlpha = (expandedAlpha * transitionProgress).toInt().coerceIn(0, 255)
             val save = canvas.saveLayerAlpha(capsuleRect, layerAlpha)
-            canvas.clipRect(capsuleRect)
+            canvas.clipRoundRect(capsuleRect, radius, radius)
             if (animateExpandedContent && transitionProgress < 1f) {
                 canvas.translate(0f, dp((1f - transitionProgress) * 6f))
             }

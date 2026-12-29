@@ -249,7 +249,7 @@ class MainActivity : Activity() {
 
         addFull(label("外观与位置", 17f))
         addFull(label("基础宽度 (dp)"))
-        addSeek(root, "width_dp", 180, 140, 260)
+        addSeek(root, "width_dp", 132, 140, 260)
         positionButton = button("") {
             prefs.edit().putBoolean("bottom_position", !prefs.getBoolean("bottom_position", false)).apply()
             notifyServiceRefresh()
