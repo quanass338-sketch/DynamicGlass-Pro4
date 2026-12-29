@@ -28,6 +28,7 @@ class NotificationAccessService : NotificationListenerService() {
 
     // Revision gate prevents an active-notification snapshot from overwriting live events.
     private val notificationSnapshotGate = NotificationSnapshotGate()
+    private val notificationKeyEventGate = NotificationKeyEventGate()
     private val mediaRefreshGate = MediaRefreshGate()
 
     override fun onCreate() {
@@ -59,58 +60,71 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (shouldIgnoreNotification(sbn)) return
-        val requestGeneration = synchronized(lifecycleLock) {
+        val ignored = shouldIgnoreNotification(sbn)
+        val requestState = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationPosted()
-            lifecycleGeneration
+            if (ignored) {
+                notificationKeyEventGate.invalidate(sbn.key)
+                NotificationStore.removeByKey(sbn.key)
+                return
+            }
+            lifecycleGeneration to notificationKeyEventGate.begin(sbn.key)
         }
+
         val item = processNotification(sbn)
-        if (item != null) {
-            var acceptedAsNew = false
-            synchronized(lifecycleLock) {
-                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+        var acceptedAsNew = false
+        synchronized(lifecycleLock) {
+            if (listenerConnected &&
+                lifecycleGeneration == requestState.first &&
+                notificationKeyEventGate.isCurrent(requestState.second)
+            ) {
+                notificationKeyEventGate.finish(requestState.second)
+                if (item != null) {
                     acceptedAsNew = NotificationStore.addOrUpdate(item)
+                } else {
+                    NotificationStore.removeByKey(sbn.key)
                 }
             }
-            // Only a genuinely new notification from a selected app may trigger
-            // auto-expand. Progress/text updates to an existing key must not
-            // repeatedly reopen a popup the user has already collapsed.
-            if (acceptedAsNew) {
-                val autoExpandPrefs = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
-                val autoExpandPackages = autoExpandPrefs
-                    .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
-                val enabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
-                // Keep notifications in the queue while locked or asleep, but do not
-                // open the island over the keyguard or a sleeping display.
-                if (NotificationAutoExpandPolicy.shouldAutoExpand(
-                        enabled = enabled,
-                        selectedApp = item.packageName in autoExpandPackages,
-                        isNewNotification = true,
-                        isKeyguardLocked = isKeyguardLockedNow(),
-                        isInteractive = isDisplayInteractive()
-                    )) {
-                    mainHandler.post {
-                        // Recheck all policy inputs at dispatch time: the user may
-                        // lock the phone or turn the display off after this callback
-                        // was queued.
-                        val stillEnabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
-                        val stillSelected = item.packageName in autoExpandPrefs
-                            .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
-                        val current = NotificationStore.getCurrent()
-                        val isPrimaryNotification =
-                            current?.key == item.key &&
-                            IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION
-                        if (NotificationAutoExpandPolicy.shouldAutoExpand(
-                                enabled = stillEnabled,
-                                selectedApp = stillSelected,
-                                isNewNotification = true,
-                                isKeyguardLocked = isKeyguardLockedNow(),
-                                isInteractive = isDisplayInteractive(),
-                                currentIsPrimaryNotification = isPrimaryNotification
-                            )) {
-                            AccessibilityIslandWindow.view?.expandForSelectedNotification()
-                        }
+        }
+
+        // Only a genuinely new notification from a selected app may trigger
+        // auto-expand. Progress/text updates to an existing key must not
+        // repeatedly reopen a popup the user has already collapsed.
+        if (acceptedAsNew && item != null) {
+            val autoExpandPrefs = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+            val autoExpandPackages = autoExpandPrefs
+                .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
+            val enabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
+            // Keep notifications in the queue while locked or asleep, but do not
+            // open the island over the keyguard or a sleeping display.
+            if (NotificationAutoExpandPolicy.shouldAutoExpand(
+                    enabled = enabled,
+                    selectedApp = item.packageName in autoExpandPackages,
+                    isNewNotification = true,
+                    isKeyguardLocked = isKeyguardLockedNow(),
+                    isInteractive = isDisplayInteractive()
+                )) {
+                mainHandler.post {
+                    // Recheck all policy inputs at dispatch time: the user may
+                    // lock the phone or turn the display off after this callback
+                    // was queued.
+                    val stillEnabled = autoExpandPrefs.getBoolean("auto_expand_notifications_enabled", true)
+                    val stillSelected = item.packageName in autoExpandPrefs
+                        .getStringSet("auto_expand_notification_packages", emptySet()).orEmpty()
+                    val current = NotificationStore.getCurrent()
+                    val isPrimaryNotification =
+                        current?.key == item.key &&
+                        IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.NOTIFICATION
+                    if (NotificationAutoExpandPolicy.shouldAutoExpand(
+                            enabled = stillEnabled,
+                            selectedApp = stillSelected,
+                            isNewNotification = true,
+                            isKeyguardLocked = isKeyguardLockedNow(),
+                            isInteractive = isDisplayInteractive(),
+                            currentIsPrimaryNotification = isPrimaryNotification
+                        )) {
+                        AccessibilityIslandWindow.view?.expandForSelectedNotification()
                     }
                 }
             }
@@ -119,10 +133,12 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (shouldIgnoreNotification(sbn)) return
         synchronized(lifecycleLock) {
             if (!listenerConnected) return
+            // Always invalidate pending work, even if the notification now matches
+            // an ignore rule; removal is authoritative for this system key.
             notificationSnapshotGate.onNotificationRemoved()
+            notificationKeyEventGate.invalidate(sbn.key)
             NotificationStore.removeByKey(sbn.key)
         }
         refreshMediaController()
