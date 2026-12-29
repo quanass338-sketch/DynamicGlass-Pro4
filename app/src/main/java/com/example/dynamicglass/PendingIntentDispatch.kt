@@ -25,11 +25,11 @@ internal object PendingIntentDispatch {
         // participate in PendingIntent identity, preserving the full notification key.
         intent.setIdentifier("dynamicglass.notification:$identity")
         return PendingIntent.getActivity(
-        context,
-        requestCode,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     fun send(

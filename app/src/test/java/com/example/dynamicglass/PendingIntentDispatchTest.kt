@@ -28,8 +28,7 @@ class PendingIntentDispatchTest {
             context,
             "notice-key".hashCode(),
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            ActivityOptions.makeBasic().toBundle()
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         ), pendingIntent)
         assertTrue(pendingIntent.isImmutable)
     }
@@ -61,8 +60,8 @@ class PendingIntentDispatchTest {
     fun differentNotificationKeysCanUseIndependentFallbackPendingIntents() {
         val context = RuntimeEnvironment.getApplication()
         val intent = Intent(context, MainActivity::class.java)
-        val first = PendingIntentDispatch.createActivityPendingIntent(context, intent, 101)
-        val second = PendingIntentDispatch.createActivityPendingIntent(context, intent, 202)
+        val first = PendingIntentDispatch.createActivityPendingIntent(context, intent, 101, "first")
+        val second = PendingIntentDispatch.createActivityPendingIntent(context, intent, 202, "second")
 
         org.junit.Assert.assertNotEquals(first, second)
     }
