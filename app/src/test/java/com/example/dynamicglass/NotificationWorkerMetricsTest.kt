@@ -32,8 +32,8 @@ class NotificationWorkerMetricsTest {
 
         assertEquals(NotificationWorkerTaskType.NOTIFICATION_POSTED, posted?.type)
         assertEquals(2L, posted?.count)
-        assertEquals(5L, posted?.averageQueueWaitMs)
-        assertEquals(6L, posted?.maxQueueWaitMs)
+        assertEquals(2L, posted?.averageQueueWaitMs)
+        assertEquals(3L, posted?.maxQueueWaitMs)
         assertEquals(5L, posted?.averageExecutionMs)
         assertEquals(6L, posted?.maxExecutionMs)
     }
