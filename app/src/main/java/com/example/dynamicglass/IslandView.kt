@@ -73,7 +73,7 @@ class IslandView(context: Context) : View(context) {
     private var inlineReplyNoticeTimestamp: Long? = null
     private var inlineReplyActionIndex: Int? = null
     private var inlineReplyPendingIntent: android.app.PendingIntent? = null
-    private var inlineReplyResultKeys: Set<String>? = null
+    private var inlineReplyInputContract: List<NotificationReplyInputDescriptor>? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -2488,8 +2488,8 @@ class IslandView(context: Context) : View(context) {
             ) &&
             currentAction?.pendingIntent == inlineReplyPendingIntent &&
             NotificationReplyInputPolicy.matches(
-                capturedResultKeys = inlineReplyResultKeys.orEmpty(),
-                currentResultKeys = currentAction?.remoteInputs.orEmpty().map { it.resultKey }.toSet()
+                captured = inlineReplyInputContract.orEmpty(),
+                current = replyInputContract(currentAction?.remoteInputs.orEmpty())
             )
         if (!matchesCapturedReply) {
             dismissInlineReplyDialog()
@@ -2503,9 +2503,29 @@ class IslandView(context: Context) : View(context) {
         inlineReplyNoticeTimestamp = null
         inlineReplyActionIndex = null
         inlineReplyPendingIntent = null
-        inlineReplyResultKeys = null
+        inlineReplyInputContract = null
         dialog?.dismiss()
     }
+
+    private fun replyInputContract(remoteInputs: List<RemoteInput>): List<NotificationReplyInputDescriptor> =
+        remoteInputs.map { input ->
+            NotificationReplyInputDescriptor(
+                resultKey = input.resultKey,
+                allowFreeFormInput = input.allowFreeFormInput,
+                choices = input.choices?.map { it.toString() }.orEmpty(),
+                label = input.label?.toString(),
+                editChoicesBeforeSending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    input.editChoicesBeforeSending
+                } else {
+                    -1
+                },
+                allowedDataTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    input.allowedDataTypes.orEmpty()
+                } else {
+                    emptySet()
+                }
+            )
+        }
 
     private fun showTrackedInlineReplyDialog(
         dialog: AlertDialog,
@@ -2520,7 +2540,7 @@ class IslandView(context: Context) : View(context) {
         inlineReplyNoticeTimestamp = noticeTimestamp
         inlineReplyActionIndex = actionIndex
         inlineReplyPendingIntent = action.pendingIntent
-        inlineReplyResultKeys = action.remoteInputs.map { it.resultKey }.filter { it.isNotBlank() }.toSet()
+        inlineReplyInputContract = replyInputContract(action.remoteInputs)
         dialog.setOnDismissListener {
             if (inlineReplyDialog === dialog) {
                 inlineReplyDialog = null
@@ -2528,7 +2548,7 @@ class IslandView(context: Context) : View(context) {
                 inlineReplyNoticeTimestamp = null
                 inlineReplyActionIndex = null
                 inlineReplyPendingIntent = null
-                inlineReplyResultKeys = null
+                inlineReplyInputContract = null
             }
         }
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
@@ -2717,8 +2737,8 @@ class IslandView(context: Context) : View(context) {
     ) {
         val currentNotice = NotificationStore.getCurrent()
         val currentAction = currentNotice?.actions?.getOrNull(actionIndex)
-        val capturedResultKeys = remoteInputs.map { it.resultKey }.filter { it.isNotBlank() }.toSet()
-        val currentResultKeys = currentAction?.remoteInputs.orEmpty().map { it.resultKey }.toSet()
+        val capturedInputContract = replyInputContract(remoteInputs)
+        val currentInputContract = replyInputContract(currentAction?.remoteInputs.orEmpty())
         if (!NotificationReplyPolicy.matchesCurrentNotice(
                 capturedKey = noticeKey,
                 capturedTimestamp = noticeTimestamp,
@@ -2727,7 +2747,7 @@ class IslandView(context: Context) : View(context) {
                 currentTimestamp = currentNotice?.timestamp,
                 currentActionCount = currentNotice?.actions?.size ?: 0
             ) || currentAction?.pendingIntent != action.pendingIntent ||
-            !NotificationReplyInputPolicy.matches(capturedResultKeys, currentResultKeys)
+            !NotificationReplyInputPolicy.matches(capturedInputContract, currentInputContract)
         ) {
             Toast.makeText(context, "原通知已更新或失效，请重新打开回复", Toast.LENGTH_SHORT).show()
             return
