@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -15,6 +16,10 @@ import android.util.Log
 
 class NotificationAccessService : NotificationListenerService() {
     private val lifecycleLock = Any()
+    // Keep expensive PackageManager/icon work off the notification callback thread.
+    // A single worker preserves the order in which posted/removed events are received.
+    private val notificationWorkerThread = HandlerThread("DynamicGlass-Notifications").apply { start() }
+    private val notificationWorker = Handler(notificationWorkerThread.looper)
 
     @Volatile
     private var listenerConnected = false
@@ -58,33 +63,50 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (shouldIgnoreNotification(sbn)) {
-            refreshMediaController()
-            return
-        }
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationPosted()
             lifecycleGeneration
         }
-        val item = processNotification(sbn)
-        if (item != null) {
-            synchronized(lifecycleLock) {
-                if (listenerConnected && lifecycleGeneration == requestGeneration) {
-                    NotificationStore.addOrUpdate(item)
+        notificationWorker.post {
+            if (!isCurrentLifecycle(requestGeneration)) return@post
+            try {
+                if (!shouldIgnoreNotification(sbn)) {
+                    val item = processNotification(sbn)
+                    if (item != null) {
+                        synchronized(lifecycleLock) {
+                            if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                                NotificationStore.addOrUpdate(item)
+                            }
+                        }
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to process posted notification", e)
+            } finally {
+                mediaSessionHandler.post { refreshMediaController() }
             }
         }
-        refreshMediaController()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        synchronized(lifecycleLock) {
+        val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationRemoved()
-            NotificationStore.removeByKey(sbn.key)
+            lifecycleGeneration
         }
-        refreshMediaController()
+        notificationWorker.post {
+            synchronized(lifecycleLock) {
+                if (listenerConnected && lifecycleGeneration == requestGeneration) {
+                    NotificationStore.removeByKey(sbn.key)
+                }
+            }
+            mediaSessionHandler.post { refreshMediaController() }
+        }
+    }
+
+    private fun isCurrentLifecycle(generation: Long): Boolean = synchronized(lifecycleLock) {
+        listenerConnected && lifecycleGeneration == generation
     }
 
     override fun onDestroy() {
@@ -97,6 +119,8 @@ class NotificationAccessService : NotificationListenerService() {
             MediaBridge.setMatchingSourceNotification(false)
             MediaBridge.attach(null)
         }
+        notificationWorker.removeCallbacksAndMessages(null)
+        notificationWorkerThread.quitSafely()
         super.onDestroy()
     }
 
@@ -223,24 +247,26 @@ class NotificationAccessService : NotificationListenerService() {
             if (!listenerConnected) return
             notificationSnapshotGate.beginSnapshot(lifecycleGeneration)
         }
-        try {
-            val list = activeNotifications
-                ?.filterNot(::shouldIgnoreNotification)
-                ?.mapNotNull { processNotification(it) }
-                ?.sortedByDescending { it.timestamp }
-                .orEmpty()
-            synchronized(lifecycleLock) {
-                if (notificationSnapshotGate.canApply(
-                        token = requestState,
-                        currentLifecycleGeneration = lifecycleGeneration,
-                        listenerConnected = listenerConnected
-                    )
-                ) {
-                    NotificationStore.replaceAll(list)
+        notificationWorker.post {
+            try {
+                val list = activeNotifications
+                    ?.filterNot(::shouldIgnoreNotification)
+                    ?.mapNotNull { processNotification(it) }
+                    ?.sortedByDescending { it.timestamp }
+                    .orEmpty()
+                synchronized(lifecycleLock) {
+                    if (notificationSnapshotGate.canApply(
+                            token = requestState,
+                            currentLifecycleGeneration = lifecycleGeneration,
+                            listenerConnected = listenerConnected
+                        )
+                    ) {
+                        NotificationStore.replaceAll(list)
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to synchronize active notifications", e)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to synchronize active notifications", e)
         }
     }
 
