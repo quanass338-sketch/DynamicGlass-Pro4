@@ -76,10 +76,13 @@ class LiveActivitySlotSchedulerTest {
 
     @Test
     fun primaryProviderUpdatesDoNotChangeSecondaryAnimationIdentity() {
+        val primaryBefore = snapshot("provider.one")
+        val primaryAfter = primaryBefore.copy(updatedAt = 2L, foreground = true)
         val secondary = snapshot("provider.two")
-        val before = LiveActivitySlotTransitionPolicy.identity(secondary)
-        snapshot("provider.one", foreground = true)
-        val after = LiveActivitySlotTransitionPolicy.identity(secondary)
+        val beforeSlots = LiveActivitySlotScheduler.resolve(listOf(primaryBefore, secondary))
+        val afterSlots = LiveActivitySlotScheduler.resolve(listOf(primaryAfter, secondary))
+        val before = LiveActivitySlotTransitionPolicy.identity(beforeSlots.secondary)
+        val after = LiveActivitySlotTransitionPolicy.identity(afterSlots.secondary)
 
         assertEquals(before, after)
         assertEquals("provider.two|provider.two|实时活动", after.activity)
@@ -97,7 +100,7 @@ class LiveActivitySlotSchedulerTest {
     @Test
     fun payloadTimestampRefreshDoesNotRestartSecondaryStageAnimation() {
         val initial = snapshot("provider.two")
-        val refreshed = initial.copy(updatedAt = 99L, text = "新的 ETA")
+        val refreshed = initial.copy(updatedAt = 99L)
         val first = LiveActivitySlotTransitionPolicy.identity(initial)
         val next = LiveActivitySlotTransitionPolicy.identity(refreshed)
 
