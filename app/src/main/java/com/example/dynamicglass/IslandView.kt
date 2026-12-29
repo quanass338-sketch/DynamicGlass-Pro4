@@ -208,6 +208,9 @@ class IslandView(context: Context) : View(context) {
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            // Read one consistent notification snapshot for this UI update.
+            // It is also used to invalidate any reply dialog tied to an older item.
+            val currentNotice = NotificationStore.getCurrent()
             closeGroupPickerWhenNotificationIsNotPrimary()
             syncAlbumArtTransition()
             syncPlaybackStateTransition()
