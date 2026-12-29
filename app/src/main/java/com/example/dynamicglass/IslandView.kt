@@ -2400,7 +2400,7 @@ class IslandView(context: Context) : View(context) {
     private fun openCurrentNoticeApp() {
         val notice = NotificationStore.getCurrent() ?: return
         try {
-            notice.contentIntent?.send()
+            notice.contentIntent?.let { PendingIntentDispatch.send(context, it) }
             if (notice.contentIntent != null) {
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 return
@@ -2430,7 +2430,7 @@ class IslandView(context: Context) : View(context) {
             return
         }
         try {
-            action.pendingIntent.send()
+            PendingIntentDispatch.send(context, action.pendingIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
             Toast.makeText(context, "通知操作已失效，请重新通知", Toast.LENGTH_SHORT).show()
@@ -2487,9 +2487,9 @@ class IslandView(context: Context) : View(context) {
                 putCharSequence(remoteInput.resultKey, value)
             }
             RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
-            action.pendingIntent.send(context, 0, fillInIntent)
+            PendingIntentDispatch.send(context, action.pendingIntent, fillInIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            Toast.makeText(context, "回复已发送", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "回复请求已提交", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
         }
