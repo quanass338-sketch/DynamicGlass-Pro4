@@ -43,11 +43,13 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = true
             NotificationStore.isPermissionGranted = true
         }
+        connectedInstance = this
         refreshMediaController()
         syncActiveNotifications()
     }
 
     override fun onListenerDisconnected() {
+        if (connectedInstance === this) connectedInstance = null
         synchronized(lifecycleLock) {
             lifecycleGeneration++
             listenerConnected = false
@@ -145,6 +147,7 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        if (connectedInstance === this) connectedInstance = null
         synchronized(lifecycleLock) {
             lifecycleGeneration++
             listenerConnected = false
@@ -252,7 +255,13 @@ class NotificationAccessService : NotificationListenerService() {
      * back into the island. Unrelated system notifications remain available.
      */
     private fun shouldIgnoreNotification(sbn: StatusBarNotification): Boolean {
-        if (sbn.packageName == applicationInfo.packageName) return true
+        val hiddenPackages = getSharedPreferences(GlassTheme.PREFS_NAME, MODE_PRIVATE)
+            .getStringSet("hidden_notification_packages", emptySet()).orEmpty()
+        if (NotificationFilterPolicy.shouldIgnore(
+                packageName = sbn.packageName,
+                ownPackageName = applicationInfo.packageName,
+                hiddenPackages = hiddenPackages
+            )) return true
         val systemPackages = setOf(
             "android",
             "com.android.systemui",
@@ -361,6 +370,13 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     companion object {
+        @Volatile
+        private var connectedInstance: NotificationAccessService? = null
+
+        fun refreshActiveNotifications() {
+            connectedInstance?.syncActiveNotifications()
+        }
+
         private const val TAG = "DynamicGlass-Listener"
         private const val EMPTY_MEDIA_SESSION_GRACE_MS = 2_500L
     }

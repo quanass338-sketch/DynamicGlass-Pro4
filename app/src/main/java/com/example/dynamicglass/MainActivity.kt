@@ -216,6 +216,9 @@ class MainActivity : Activity() {
             }
         })
         addFull(label("关闭此开关只暂停自动展开，不影响通知接收、通知队列或手动点击胶囊。", 12f, 0xFF8A9AB0.toInt()))
+        addFull(label("通知来源过滤", 17f))
+        addFull(button("设置不显示通知的应用") { showHiddenNotificationAppsDialog() })
+        addFull(label("隐藏只影响 DynamicGlass 胶囊，不会清除或关闭 Android 系统通知。", 12f, 0xFF8A9AB0.toInt()))
         addFull(button("设置通知自动展开的应用") { showAutoExpandDialog() })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
             if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
@@ -336,6 +339,38 @@ class MainActivity : Activity() {
             }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
+    }
+
+    private fun showHiddenNotificationAppsDialog() {
+        val apps = installedLaunchableApps()
+        val hidden = prefs.getStringSet("hidden_notification_packages", emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
+        val checks = apps.map { app ->
+            CheckBox(this).apply {
+                text = app.label
+                isChecked = app.packageName in hidden
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) hidden.add(app.packageName) else hidden.remove(app.packageName)
+                }
+            }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            checks.forEach { addView(it) }
+        }
+        val scroll = ScrollView(this).apply { addView(container) }
+        AlertDialog.Builder(this)
+            .setTitle("隐藏通知来源（勾选后不显示）")
+            .setMessage("默认显示所有应用通知。勾选应用后，其通知不会进入 DynamicGlass 胶囊；系统通知本身不受影响。")
+            .setView(scroll)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit().putStringSet("hidden_notification_packages", hidden.toSet()).apply()
+                NotificationAccessService.refreshActiveNotifications()
+                Toast.makeText(this, "通知显示过滤规则已保存", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showAutoExpandDialog() {
