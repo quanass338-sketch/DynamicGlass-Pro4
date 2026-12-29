@@ -198,7 +198,8 @@ object MediaBridge {
         val rawArt = MediaArtworkPolicy.firstAvailable(
             { metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) },
             { metadata.getBitmap(MediaMetadata.METADATA_KEY_ART) },
-            { metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) }
+            { metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) },
+            isUsable = { candidate -> !candidate.isRecycled }
         )
         albumArt = getOrScaleBitmap(rawArt, "$mediaId|$title|$artist|$durationMs")
     }
