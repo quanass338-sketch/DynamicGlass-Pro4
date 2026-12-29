@@ -37,4 +37,26 @@ class MediaRefreshGateTest {
         assertTrue(second < third)
         assertTrue(gate.isCurrent(third))
     }
+
+    @Test
+    fun invalidationRejectsAnInFlightResult() {
+        val gate = MediaRefreshGate()
+        val inFlight = gate.beginRefresh()
+
+        gate.invalidate()
+
+        assertFalse(gate.isCurrent(inFlight))
+    }
+
+    @Test
+    fun refreshAfterInvalidationCanPublish() {
+        val gate = MediaRefreshGate()
+        val beforeDisconnect = gate.beginRefresh()
+
+        gate.invalidate()
+        val afterReconnect = gate.beginRefresh()
+
+        assertFalse(gate.isCurrent(beforeDisconnect))
+        assertTrue(gate.isCurrent(afterReconnect))
+    }
 }

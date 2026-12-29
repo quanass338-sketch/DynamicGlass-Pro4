@@ -13,5 +13,10 @@ internal class MediaRefreshGate {
         return revision
     }
 
+    /** Invalidates every in-flight result when the listener lifecycle ends. */
+    fun invalidate() {
+        revision++
+    }
+
     fun isCurrent(token: Long): Boolean = token == revision
 }

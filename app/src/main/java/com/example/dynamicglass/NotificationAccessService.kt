@@ -172,6 +172,7 @@ class NotificationAccessService : NotificationListenerService() {
         mediaSessionHandler.removeCallbacks(mediaSessionRefreshRunnable)
         notificationWorker.removeCallbacks(mediaRefreshRunnable)
         pendingMediaRefreshState = null
+        mediaRefreshGate.invalidate()
         val sessions = registeredMediaSessionManager
         registeredMediaSessionManager = null
         mediaSessionListenerRegistered = false
