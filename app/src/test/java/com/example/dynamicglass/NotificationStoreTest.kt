@@ -360,6 +360,37 @@ class NotificationStoreTest {
         }
     }
 
+    @Test
+    fun replaceAll_deduplicatesRepeatedNotificationKeys() {
+        val original = notice("same-key", title = "Original", timestamp = 100L)
+        val duplicate = notice("same-key", title = "Duplicate", timestamp = 200L)
+        val other = notice("other-key", timestamp = 150L)
+
+        NotificationStore.replaceAll(listOf(original, duplicate, other))
+
+        assertEquals(2, NotificationStore.getCount())
+        assertEquals(1, NotificationStore.getAll().count { it.key == "same-key" })
+        assertEquals("Original", NotificationStore.getAll().first { it.key == "same-key" }.title)
+    }
+
+    @Test
+    fun notificationsFromDifferentAppsKeepIndependentGroups() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("chat-1", timestamp = 300L).copy(packageName = "com.example.chat", appName = "Chat"),
+                notice("mail-1", timestamp = 250L).copy(packageName = "com.example.mail", appName = "Mail"),
+                notice("chat-2", timestamp = 200L).copy(packageName = "com.example.chat", appName = "Chat")
+            )
+        )
+
+        val all = NotificationStore.getAll()
+        assertEquals(3, all.size)
+        assertEquals("com.example.chat", all[0].packageName)
+        assertEquals("com.example.chat", all[1].packageName)
+        assertEquals("com.example.mail", all[2].packageName)
+        assertEquals(1 to 2, NotificationStore.currentAppGroupPosition())
+    }
+
     private fun otpNotice(key: String, timestamp: Long) = NoticeItem(
         key = key,
         appName = "Messages",
