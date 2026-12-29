@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private var statusLabel: TextView? = null
     private var themeHeaderLabel: TextView? = null
     private var positionButton: Button? = null
+    private var visualizerButton: Button? = null
     private val themeButtons = mutableMapOf<GlassTheme, Button>()
     private var startVerifyAttempts = 0
     private val maxStartVerifyAttempts = 5
@@ -77,6 +78,14 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1003) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean(MediaVisualizerController.PREF_ENABLED, granted).apply()
+            if (granted) notifyServiceRefresh()
+            Toast.makeText(this, if (granted) "真实音乐频谱已启用" else "未授权，继续使用离线模拟频谱", Toast.LENGTH_LONG).show()
+            updateStatusViews()
+            return
+        }
         if (requestCode == 1002) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             Toast.makeText(this, if (granted) "通话状态识别已授权" else "未授权，通话动态岛功能不可用",
@@ -145,6 +154,13 @@ class MainActivity : Activity() {
         themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
         themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
         positionButton?.text = if (isBottom) "当前位置：底部（点击切到顶部）" else "当前位置：顶部（点击切到底部）"
+        val visualizerEnabled = prefs.getBoolean(MediaVisualizerController.PREF_ENABLED, false)
+        val audioPermission = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        visualizerButton?.text = when {
+            visualizerEnabled && audioPermission -> "真实音乐频谱：已启用（点击关闭）"
+            visualizerEnabled -> "真实音乐频谱：权限已撤销（点击重新授权）"
+            else -> "启用真实音乐频谱（可选）"
+        }
     }
 
     private fun buildScreenOnce() {
@@ -187,6 +203,9 @@ class MainActivity : Activity() {
         addFull(button("3. 配置普通通知应用白名单") { showNotificationAllowlistDialog() })
         addFull(button("4. 配置电量提醒") { showBatteryAlertDialog() })
         addFull(button("5. 配置音乐 / 外卖 / 打车 / 导航应用白名单") { showActivityAllowlistDialog() })
+        visualizerButton = button("启用真实音乐频谱（可选）") { toggleAudioVisualizer() }.also(::addFull)
+        addFull(label("真实频谱只分析当前播放混音，不录音、不保存音频；需要单独授权麦克风权限。关闭或拒绝后继续使用离线模拟动画。",
+            12f, 0xFF8A9AB0.toInt()))
         addFull(button("5. 开启无障碍活动读取权限") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         addFull(button("6. 配置锁屏实时活动权限") { openLiveUpdateSettings() })
         addFull(button("3. 授权通话状态识别（仅状态，不读取号码）") {
@@ -241,6 +260,25 @@ class MainActivity : Activity() {
             12f, 0xFF8A9AB0.toInt()))
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun toggleAudioVisualizer() {
+        val currentlyEnabled = prefs.getBoolean(MediaVisualizerController.PREF_ENABLED, false)
+        if (currentlyEnabled) {
+            prefs.edit().putBoolean(MediaVisualizerController.PREF_ENABLED, false).apply()
+            notifyServiceRefresh()
+            Toast.makeText(this, "真实音乐频谱已关闭", Toast.LENGTH_SHORT).show()
+            updateStatusViews()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean(MediaVisualizerController.PREF_ENABLED, true).apply()
+            notifyServiceRefresh()
+            Toast.makeText(this, "真实音乐频谱已启用", Toast.LENGTH_SHORT).show()
+            updateStatusViews()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1003)
+        }
     }
 
     private fun liveUpdatePermissionText(): String {

@@ -45,6 +45,7 @@ import kotlin.math.sin
 class IslandView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
+    private val mediaVisualizer = MediaVisualizerController(context)
     private val animationController by lazy { IslandAnimationController(context, this) }
 
     private var expanded = false
@@ -214,6 +215,7 @@ class IslandView(context: Context) : View(context) {
 
     private val stateUpdateListener: () -> Unit = {
         if (!isPaused) {
+            syncAudioVisualizer()
             syncBatteryConnectionTransition()
             syncBatteryAnimation()
             syncAlbumArtTransition()
@@ -321,6 +323,14 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun syncAudioVisualizer() {
+        if (isPaused || !isAttachedToWindow || !MediaBridge.isPlaying) {
+            mediaVisualizer.stop()
+        } else {
+            mediaVisualizer.startIfAllowed()
+        }
+    }
+
     private fun scheduleAnimationLoop() {
         handler.removeCallbacks(animRunnable)
         if (isPaused || !isAttachedToWindow) return
@@ -346,6 +356,7 @@ class IslandView(context: Context) : View(context) {
         TimerStore.addListener(stateUpdateListener)
         CallStateStore.addListener(callStateListener)
         LiveActivityStore.addListener(stateUpdateListener)
+        syncAudioVisualizer()
         lastBatteryPluggedIn = BatteryStatusStore.snapshot()?.pluggedIn
         syncBatteryAnimation()
         callStateListener()
@@ -368,6 +379,7 @@ class IslandView(context: Context) : View(context) {
         CallStateStore.removeListener(callStateListener)
         LiveActivityStore.removeListener(stateUpdateListener)
         handler.removeCallbacks(animRunnable)
+        mediaVisualizer.stop()
         animationController.stopAll()
         val detachedTransition = noticeTransitionAnimator
         noticeTransitionAnimator = null
@@ -428,6 +440,7 @@ class IslandView(context: Context) : View(context) {
 
     fun pauseAnimation() {
         isPaused = true
+        mediaVisualizer.stop()
         animationController.stopAll()
         handler.removeCallbacks(animRunnable)
         notificationIconGeneration++
@@ -471,6 +484,7 @@ class IslandView(context: Context) : View(context) {
     fun resumeAnimation() {
         if (!isPaused) return
         isPaused = false
+        syncAudioVisualizer()
         syncNotificationIconAnimation()
         syncBatteryAnimation()
         syncSpecialAnimation()
@@ -487,6 +501,7 @@ class IslandView(context: Context) : View(context) {
 
     fun refreshConfig() {
         cachedTheme = null
+        syncAudioVisualizer()
         scheduleAnimationLoop()
         requestLayout()
         invalidate()
@@ -1145,6 +1160,7 @@ class IslandView(context: Context) : View(context) {
         // Seven compact spectrum bars: no microphone capture, permissions or network.
         // The deterministic wave is driven by the existing playback invalidation loop.
         val wavePhase = android.os.SystemClock.uptimeMillis() / 210.0
+        val capturedBars = mediaVisualizer.snapshot()
         val barCount = 7
         val barWidth = dp(2.1f)
         val gap = dp(1.45f)
@@ -1155,7 +1171,8 @@ class IslandView(context: Context) : View(context) {
         repeat(barCount) { index ->
             val waveA = kotlin.math.abs(kotlin.math.sin(wavePhase + index * 0.72))
             val waveB = kotlin.math.abs(kotlin.math.sin(wavePhase * 0.57 + index * 1.13))
-            val amplitude = (waveA * 0.68 + waveB * 0.32).toFloat()
+            val capturedIndex = (index * MediaFftReducer.BAR_COUNT / barCount).coerceIn(0, MediaFftReducer.BAR_COUNT - 1)
+            val amplitude = capturedBars?.getOrNull(capturedIndex) ?: (waveA * 0.68 + waveB * 0.32).toFloat()
             val height = dp(3.5f + 11.5f * amplitude)
             val left = centerX - totalWidth / 2f + index * (barWidth + gap)
             val hue = (190f + index * 25f + (wavePhase * 18f).toFloat()) % 360f
@@ -1492,7 +1509,8 @@ class IslandView(context: Context) : View(context) {
         repeat(barCount) { index ->
             val envelope = kotlin.math.abs(kotlin.math.sin(phase + index * 0.58))
             val overtone = kotlin.math.abs(kotlin.math.sin(phase * 0.63 + index * 1.07))
-            val amplitude = if (MediaBridge.isPlaying) {
+            val capturedBars = mediaVisualizer.snapshot()
+            val amplitude = capturedBars?.getOrNull(index) ?: if (MediaBridge.isPlaying) {
                 (envelope * 0.7 + overtone * 0.3).toFloat()
             } else 0.12f
             val barHeight = dp(2.5f + 10f * amplitude)
