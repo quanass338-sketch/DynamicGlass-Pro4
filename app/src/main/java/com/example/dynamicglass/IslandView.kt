@@ -654,6 +654,11 @@ class IslandView(context: Context) : View(context) {
         // Interpolate the media surface's corner radius with the spring instead of
         // switching abruptly at 50% expansion. Other layouts remain fully pill-shaped.
         val radius = if (mediaShowcase) dp(19f + 15f * expansionProgress.coerceIn(0f, 1f)) else height / 2f
+        // Use Path clipping for broad Android Canvas compatibility. The same
+        // rounded geometry is shared by both content layers during animation.
+        val capsuleClipPath = Path().apply {
+            addRoundRect(capsuleRect, radius, radius, Path.Direction.CW)
+        }
 
         // Flat Dynamic Island finish: opaque pure-black surface with no glass
         // tint, gradient, reflective rim, glow, or decorative border.
@@ -672,7 +677,7 @@ class IslandView(context: Context) : View(context) {
         // Clip both visual states to the same animated rounded capsule silhouette.
         if (collapsedAlpha > 0) {
             val save = canvas.saveLayerAlpha(capsuleRect, collapsedAlpha)
-            canvas.clipRoundRect(capsuleRect, radius, radius)
+            canvas.clipPath(capsuleClipPath)
             drawCollapsed(canvas)
             canvas.restoreToCount(save)
         }
@@ -688,7 +693,7 @@ class IslandView(context: Context) : View(context) {
             }
             val layerAlpha = (expandedAlpha * transitionProgress).toInt().coerceIn(0, 255)
             val save = canvas.saveLayerAlpha(capsuleRect, layerAlpha)
-            canvas.clipRoundRect(capsuleRect, radius, radius)
+            canvas.clipPath(capsuleClipPath)
             if (animateExpandedContent && transitionProgress < 1f) {
                 canvas.translate(0f, dp((1f - transitionProgress) * 6f))
             }
