@@ -93,6 +93,9 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        // Capture the immutable key on the callback thread; only the String crosses
+        // into the worker queue, not the framework StatusBarNotification object.
+        val notificationKey = sbn.key
         val requestGeneration = synchronized(lifecycleLock) {
             if (!listenerConnected) return
             notificationSnapshotGate.onNotificationRemoved()
@@ -101,7 +104,7 @@ class NotificationAccessService : NotificationListenerService() {
         notificationWorker.post {
             synchronized(lifecycleLock) {
                 if (listenerConnected && lifecycleGeneration == requestGeneration) {
-                    NotificationStore.removeByKey(sbn.key)
+                    NotificationStore.removeByKey(notificationKey)
                 }
             }
             mediaSessionHandler.post { refreshMediaController() }
