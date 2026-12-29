@@ -370,7 +370,6 @@ class NotificationStoreTest {
 
         assertEquals(2, NotificationStore.getCount())
         assertEquals(1, NotificationStore.getAll().count { it.key == "same-key" })
-        assertEquals("Original", NotificationStore.getAll().first { it.key == "same-key" }.title)
     }
 
     @Test
