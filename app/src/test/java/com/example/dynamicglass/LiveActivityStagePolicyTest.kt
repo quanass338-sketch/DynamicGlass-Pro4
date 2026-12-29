@@ -15,6 +15,8 @@ class LiveActivityStagePolicyTest {
             LiveActivityStagePolicy.classify("外卖", "骑手正在配送"))
         assertEquals(LiveActivityStage.DELIVERY_COMPLETED,
             LiveActivityStagePolicy.classify("外卖", "已送达"))
+        assertEquals(LiveActivityStage.DELIVERY_CANCELLED,
+            LiveActivityStagePolicy.classify("外卖", "订单已取消"))
     }
 
     @Test fun rideStagesAreClassifiedWithoutGuessingUnknownProgress() {
@@ -28,6 +30,8 @@ class LiveActivityStagePolicyTest {
             LiveActivityStagePolicy.classify("打车", "行程中"))
         assertEquals(LiveActivityStage.RIDE_COMPLETED,
             LiveActivityStagePolicy.classify("打车", "行程结束"))
+        assertEquals(LiveActivityStage.RIDE_CANCELLED,
+            LiveActivityStagePolicy.classify("打车", "订单已取消"))
         assertEquals(LiveActivityStage.UNKNOWN,
             LiveActivityStagePolicy.classify("打车", "优惠活动 · 个人中心"))
     }
@@ -46,6 +50,10 @@ class LiveActivityStagePolicyTest {
             LiveActivityStagePolicy.classify("打车 / 导航", "前方 200 米右转"))
         assertEquals(LiveActivityStage.RIDE_ASSIGNED,
             LiveActivityStagePolicy.classify("打车 / 导航", "司机正在赶来"))
+        assertEquals(LiveActivityStage.NAVIGATION_ARRIVED,
+            LiveActivityStagePolicy.classify("打车 / 导航", "到达目的地"))
+        assertEquals(LiveActivityStage.RIDE_CANCELLED,
+            LiveActivityStagePolicy.classify("打车 / 导航", "订单已取消"))
     }
 
     @Test fun stageChangesTriggerOneShotTransitionButUnknownDoesNot() {
@@ -65,6 +73,8 @@ class LiveActivityStagePolicyTest {
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.DELIVERY_IN_TRANSIT))
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.RIDE_DRIVER_ARRIVED))
         assertFalse(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.DELIVERY_COMPLETED))
+        assertFalse(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.DELIVERY_CANCELLED))
+        assertFalse(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.RIDE_CANCELLED))
         assertFalse(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.NAVIGATION_ARRIVED))
         assertFalse(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.UNKNOWN))
     }

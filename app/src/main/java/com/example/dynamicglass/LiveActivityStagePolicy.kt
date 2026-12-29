@@ -10,11 +10,13 @@ enum class LiveActivityStage {
     DELIVERY_PICKUP,
     DELIVERY_IN_TRANSIT,
     DELIVERY_COMPLETED,
+    DELIVERY_CANCELLED,
     RIDE_WAITING,
     RIDE_ASSIGNED,
     RIDE_DRIVER_ARRIVED,
     RIDE_IN_TRIP,
     RIDE_COMPLETED,
+    RIDE_CANCELLED,
     NAVIGATING,
     NAVIGATION_TURN,
     NAVIGATION_ARRIVED
@@ -36,7 +38,9 @@ object LiveActivityStagePolicy {
 
         if (isDelivery) {
             return when {
-                containsAny(text, "已送达", "订单已完成", "订单已取消", "退款成功", "订单关闭") ->
+                containsAny(text, "订单已取消", "订单取消", "已取消", "商家取消", "骑手取消") ->
+                    LiveActivityStage.DELIVERY_CANCELLED
+                containsAny(text, "已送达", "订单已完成", "退款成功", "订单关闭") ->
                     LiveActivityStage.DELIVERY_COMPLETED
                 containsAny(text, "正在配送", "配送中", "骑手正在", "骑手已取货", "已取餐", "骑手已出发") ->
                     LiveActivityStage.DELIVERY_IN_TRANSIT
@@ -49,10 +53,13 @@ object LiveActivityStagePolicy {
         }
 
         if (isRide && isNavigation) {
+            // Explicit terminal navigation text takes precedence over route cues;
+            // arrival messages often contain no distance or turn instruction.
+            if (containsAny(text, "到达目的地", "已到达目的地", "导航结束")) {
+                return LiveActivityStage.NAVIGATION_ARRIVED
+            }
             if (containsAny(text, "前方", "左转", "右转", "靠左", "靠右", "掉头", "剩余", "距离目的地", "导航中")) {
-                return if (containsAny(text, "到达目的地", "已到达目的地", "导航结束")) {
-                    LiveActivityStage.NAVIGATION_ARRIVED
-                } else if (containsAny(text, "左转", "右转", "靠左", "靠右", "掉头", "直行", "进入环岛", "驶出高速")) {
+                return if (containsAny(text, "左转", "右转", "靠左", "靠右", "掉头", "直行", "进入环岛", "驶出高速")) {
                     LiveActivityStage.NAVIGATION_TURN
                 } else LiveActivityStage.NAVIGATING
             }
@@ -60,7 +67,9 @@ object LiveActivityStagePolicy {
 
         if (isRide) {
             return when {
-                containsAny(text, "行程结束", "订单已结束", "订单已完成", "已取消", "已支付", "已到达目的地") ->
+                containsAny(text, "订单已取消", "行程取消", "已取消", "司机取消") ->
+                    LiveActivityStage.RIDE_CANCELLED
+                containsAny(text, "行程结束", "订单已结束", "订单已完成", "已支付", "已到达目的地") ->
                     LiveActivityStage.RIDE_COMPLETED
                 containsAny(text, "行程中", "正在行驶", "开始行程", "已上车", "前往目的地") ->
                     LiveActivityStage.RIDE_IN_TRIP
@@ -90,7 +99,9 @@ object LiveActivityStagePolicy {
 
     fun shouldAnimate(stage: LiveActivityStage): Boolean = when (stage) {
         LiveActivityStage.DELIVERY_COMPLETED,
+        LiveActivityStage.DELIVERY_CANCELLED,
         LiveActivityStage.RIDE_COMPLETED,
+        LiveActivityStage.RIDE_CANCELLED,
         LiveActivityStage.NAVIGATION_ARRIVED,
         LiveActivityStage.UNKNOWN -> false
         else -> true

@@ -1119,7 +1119,9 @@ class IslandView(context: Context) : View(context) {
                 canvas.drawCircle(centerX, centerY, dp(19f), accentPaint)
             }
             LiveActivityStage.DELIVERY_COMPLETED,
+            LiveActivityStage.DELIVERY_CANCELLED,
             LiveActivityStage.RIDE_COMPLETED,
+            LiveActivityStage.RIDE_CANCELLED,
             LiveActivityStage.NAVIGATION_ARRIVED -> {
                 accentPaint.alpha = 220
                 canvas.drawCircle(centerX, centerY, dp(18f), accentPaint)
