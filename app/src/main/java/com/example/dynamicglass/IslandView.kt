@@ -2592,6 +2592,10 @@ class IslandView(context: Context) : View(context) {
         noticeTimestamp: Long,
         actionIndex: Int
     ) {
+        if (!NotificationReplyPendingIntentPolicy.canSendRemoteInput(action.pendingIntent.isImmutable)) {
+            Toast.makeText(context, "原应用提供的回复操作不可变，无法发送内联回复", Toast.LENGTH_SHORT).show()
+            return
+        }
         val remoteInputs = action.remoteInputs
             .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
             .distinctBy { it.resultKey }
@@ -2766,6 +2770,10 @@ class IslandView(context: Context) : View(context) {
         noticeTimestamp: Long,
         actionIndex: Int
     ) {
+        if (!NotificationReplyPendingIntentPolicy.canSendRemoteInput(action.pendingIntent.isImmutable)) {
+            Toast.makeText(context, "原应用提供的回复操作不可变，无法发送内联回复", Toast.LENGTH_SHORT).show()
+            return
+        }
         val currentNotice = NotificationStore.getCurrent()
         val currentAction = currentNotice?.actions?.getOrNull(actionIndex)
         val capturedInputContract = replyInputContract(remoteInputs)
