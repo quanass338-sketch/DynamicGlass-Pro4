@@ -73,6 +73,7 @@ class IslandView(context: Context) : View(context) {
     private var inlineReplyNoticeTimestamp: Long? = null
     private var inlineReplyActionIndex: Int? = null
     private var inlineReplyPendingIntent: android.app.PendingIntent? = null
+    private var inlineReplyResultKeys: Set<String>? = null
     private var noticeTransitionAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f
@@ -2485,7 +2486,11 @@ class IslandView(context: Context) : View(context) {
                 currentTimestamp = currentNotice?.timestamp,
                 currentActionCount = currentNotice?.actions?.size ?: 0
             ) &&
-            currentAction?.pendingIntent == inlineReplyPendingIntent
+            currentAction?.pendingIntent == inlineReplyPendingIntent &&
+            NotificationReplyInputPolicy.matches(
+                capturedResultKeys = inlineReplyResultKeys.orEmpty(),
+                currentResultKeys = currentAction?.remoteInputs.orEmpty().map { it.resultKey }.toSet()
+            )
         if (!matchesCapturedReply) {
             dismissInlineReplyDialog()
         }
@@ -2498,6 +2503,7 @@ class IslandView(context: Context) : View(context) {
         inlineReplyNoticeTimestamp = null
         inlineReplyActionIndex = null
         inlineReplyPendingIntent = null
+        inlineReplyResultKeys = null
         dialog?.dismiss()
     }
 
@@ -2514,6 +2520,7 @@ class IslandView(context: Context) : View(context) {
         inlineReplyNoticeTimestamp = noticeTimestamp
         inlineReplyActionIndex = actionIndex
         inlineReplyPendingIntent = action.pendingIntent
+        inlineReplyResultKeys = action.remoteInputs.map { it.resultKey }.filter { it.isNotBlank() }.toSet()
         dialog.setOnDismissListener {
             if (inlineReplyDialog === dialog) {
                 inlineReplyDialog = null
@@ -2521,6 +2528,7 @@ class IslandView(context: Context) : View(context) {
                 inlineReplyNoticeTimestamp = null
                 inlineReplyActionIndex = null
                 inlineReplyPendingIntent = null
+                inlineReplyResultKeys = null
             }
         }
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
@@ -2708,6 +2716,9 @@ class IslandView(context: Context) : View(context) {
         actionIndex: Int
     ) {
         val currentNotice = NotificationStore.getCurrent()
+        val currentAction = currentNotice?.actions?.getOrNull(actionIndex)
+        val capturedResultKeys = remoteInputs.map { it.resultKey }.filter { it.isNotBlank() }.toSet()
+        val currentResultKeys = currentAction?.remoteInputs.orEmpty().map { it.resultKey }.toSet()
         if (!NotificationReplyPolicy.matchesCurrentNotice(
                 capturedKey = noticeKey,
                 capturedTimestamp = noticeTimestamp,
@@ -2715,7 +2726,8 @@ class IslandView(context: Context) : View(context) {
                 currentKey = currentNotice?.key,
                 currentTimestamp = currentNotice?.timestamp,
                 currentActionCount = currentNotice?.actions?.size ?: 0
-            ) || currentNotice?.actions?.getOrNull(actionIndex)?.pendingIntent != action.pendingIntent
+            ) || currentAction?.pendingIntent != action.pendingIntent ||
+            !NotificationReplyInputPolicy.matches(capturedResultKeys, currentResultKeys)
         ) {
             Toast.makeText(context, "原通知已更新或失效，请重新打开回复", Toast.LENGTH_SHORT).show()
             return
