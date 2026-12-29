@@ -279,21 +279,46 @@ object MediaBridge {
     }
 
     private fun getOrScaleBitmap(bitmap: Bitmap?, metaKey: String): Bitmap? {
-        if (bitmap == null || bitmap.isRecycled) {
+        if (bitmap == null) {
             lastRawArtRef = null
             lastArtMetaKey = ""
             cachedScaledArt = null
             return null
         }
-        val fullKey = "$metaKey|${bitmap.width}x${bitmap.height}|${bitmap.generationId}"
+
+        // MediaSession artwork can be released by its owner while metadata is
+        // being refreshed. Read all cache-key inputs as one guarded snapshot;
+        // a recycle between isRecycled, width/height, and generationId must not
+        // escape the media callback and interrupt fallback/session updates.
+        val dimensionsAndGeneration = try {
+            if (bitmap.isRecycled) null
+            else Triple(bitmap.width, bitmap.height, bitmap.generationId)
+        } catch (_: Exception) {
+            null
+        }
+        val (artWidth, artHeight, generationId) = dimensionsAndGeneration
+            ?: run {
+                lastRawArtRef = null
+                lastArtMetaKey = ""
+                cachedScaledArt = null
+                return null
+            }
+        if (artWidth <= 0 || artHeight <= 0) {
+            lastRawArtRef = null
+            lastArtMetaKey = ""
+            cachedScaledArt = null
+            return null
+        }
+
+        val fullKey = "$metaKey|${artWidth}x${artHeight}|$generationId"
         val existing = cachedScaledArt
         if (lastRawArtRef?.get() === bitmap && lastArtMetaKey == fullKey &&
             existing != null && !existing.isRecycled) return existing
-        val maxDim = maxOf(bitmap.width, bitmap.height)
+        val maxDim = maxOf(artWidth, artHeight)
         val result = if (maxDim <= MAX_ART_SIZE) bitmap else {
             val ratio = MAX_ART_SIZE.toFloat() / maxDim.toFloat()
-            val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
-            val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+            val w = (artWidth * ratio).toInt().coerceAtLeast(1)
+            val h = (artHeight * ratio).toInt().coerceAtLeast(1)
             try { Bitmap.createScaledBitmap(bitmap, w, h, true) } catch (_: Exception) { bitmap }
         }
         lastRawArtRef = WeakReference(bitmap)
