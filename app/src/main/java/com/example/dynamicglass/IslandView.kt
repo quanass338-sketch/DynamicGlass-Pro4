@@ -178,6 +178,14 @@ class IslandView(context: Context) : View(context) {
     private var liveActivityStageAnimator: ValueAnimator? = null
     private var lastLiveActivityStageIdentity: String? = null
     private var liveActivityStageGeneration = 0L
+    private var secondaryLiveActivityTransitionProgress = 1f
+    private var secondaryLiveActivityTransitionAnimator: ValueAnimator? = null
+    private var lastSecondaryLiveActivityIdentity: String? = null
+    private var secondaryLiveActivityTransitionGeneration = 0L
+    private var secondaryLiveActivityStageProgress = 1f
+    private var secondaryLiveActivityStageAnimator: ValueAnimator? = null
+    private var lastSecondaryLiveActivityStageIdentity: String? = null
+    private var secondaryLiveActivityStageGeneration = 0L
     private var specialMotionProgress = 1f
     private var specialMotionAnimator: ValueAnimator? = null
     private var lastSpecialIdentity: String? = null
@@ -207,6 +215,7 @@ class IslandView(context: Context) : View(context) {
             syncNotificationIconAnimation()
             syncLiveActivityTransition()
             syncLiveActivityStageTransition()
+            syncSecondaryLiveActivityTransitions()
             syncSpecialAnimation()
             syncCallPulseAnimation()
             syncOtpPulseAnimation()
@@ -339,6 +348,7 @@ class IslandView(context: Context) : View(context) {
         syncSpecialAnimation()
         syncLiveActivityTransition()
         syncLiveActivityStageTransition()
+        syncSecondaryLiveActivityTransitions()
         syncCallPulseAnimation()
         syncOtpPulseAnimation()
         startExpansionSpringIfNeeded()
@@ -378,6 +388,12 @@ class IslandView(context: Context) : View(context) {
         liveActivityStageGeneration++
         liveActivityStageAnimator?.cancel()
         liveActivityStageAnimator = null
+        secondaryLiveActivityTransitionGeneration++
+        secondaryLiveActivityTransitionAnimator?.cancel()
+        secondaryLiveActivityTransitionAnimator = null
+        secondaryLiveActivityStageGeneration++
+        secondaryLiveActivityStageAnimator?.cancel()
+        secondaryLiveActivityStageAnimator = null
         specialMotionGeneration++
         specialMotionAnimator?.cancel()
         specialMotionAnimator = null
@@ -419,6 +435,16 @@ class IslandView(context: Context) : View(context) {
         liveActivityStageGeneration++
         liveActivityStageAnimator?.cancel()
         liveActivityStageAnimator = null
+        secondaryLiveActivityTransitionGeneration++
+        secondaryLiveActivityTransitionAnimator?.cancel()
+        secondaryLiveActivityTransitionAnimator = null
+        secondaryLiveActivityTransitionProgress = 1f
+        secondaryLiveActivityStageGeneration++
+        secondaryLiveActivityStageAnimator?.cancel()
+        secondaryLiveActivityStageAnimator = null
+        secondaryLiveActivityStageProgress = 1f
+        lastSecondaryLiveActivityIdentity = null
+        lastSecondaryLiveActivityStageIdentity = null
     }
 
     fun resumeAnimation() {
@@ -427,6 +453,9 @@ class IslandView(context: Context) : View(context) {
         syncNotificationIconAnimation()
         syncBatteryAnimation()
         syncSpecialAnimation()
+        syncLiveActivityTransition()
+        syncLiveActivityStageTransition()
+        syncSecondaryLiveActivityTransitions()
         syncCallPulseAnimation()
         syncOtpPulseAnimation()
         startExpansionSpringIfNeeded()
@@ -866,6 +895,87 @@ class IslandView(context: Context) : View(context) {
             start()
         }
     }
+    /**
+     * Secondary activity owns its own entrance and stage animations. Updates to
+     * the primary provider cannot restart either animation in this slot.
+     */
+    private fun syncSecondaryLiveActivityTransitions() {
+        val snapshot = IslandActivityScheduler.liveActivitySlots().secondary
+        val identity = LiveActivitySlotTransitionPolicy.identity(snapshot)
+
+        if (identity.activity != lastSecondaryLiveActivityIdentity) {
+            lastSecondaryLiveActivityIdentity = identity.activity
+            secondaryLiveActivityTransitionAnimator?.cancel()
+            val generation = ++secondaryLiveActivityTransitionGeneration
+            if (identity.activity == null || !isAttachedToWindow || isPaused) {
+                secondaryLiveActivityTransitionProgress = 1f
+                secondaryLiveActivityTransitionAnimator = null
+            } else {
+                secondaryLiveActivityTransitionProgress = 0f
+                secondaryLiveActivityTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 260L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        if (generation != secondaryLiveActivityTransitionGeneration) return@addUpdateListener
+                        secondaryLiveActivityTransitionProgress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (generation == secondaryLiveActivityTransitionGeneration) {
+                                secondaryLiveActivityTransitionProgress = 1f
+                                secondaryLiveActivityTransitionAnimator = null
+                                invalidate()
+                            }
+                        }
+                        override fun onAnimationCancel(animation: Animator) {
+                            if (generation == secondaryLiveActivityTransitionGeneration) {
+                                secondaryLiveActivityTransitionAnimator = null
+                            }
+                        }
+                    })
+                    start()
+                }
+            }
+        }
+
+        if (identity.stage != lastSecondaryLiveActivityStageIdentity) {
+            lastSecondaryLiveActivityStageIdentity = identity.stage
+            secondaryLiveActivityStageAnimator?.cancel()
+            val generation = ++secondaryLiveActivityStageGeneration
+            if (identity.stage == null || !isAttachedToWindow || isPaused) {
+                secondaryLiveActivityStageProgress = 1f
+                secondaryLiveActivityStageAnimator = null
+            } else {
+                secondaryLiveActivityStageProgress = 0f
+                secondaryLiveActivityStageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 300L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        if (generation != secondaryLiveActivityStageGeneration) return@addUpdateListener
+                        secondaryLiveActivityStageProgress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (generation == secondaryLiveActivityStageGeneration) {
+                                secondaryLiveActivityStageProgress = 1f
+                                secondaryLiveActivityStageAnimator = null
+                                invalidate()
+                            }
+                        }
+                        override fun onAnimationCancel(animation: Animator) {
+                            if (generation == secondaryLiveActivityStageGeneration) {
+                                secondaryLiveActivityStageAnimator = null
+                            }
+                        }
+                    })
+                    start()
+                }
+            }
+        }
+    }
+
     private fun syncBatteryConnectionTransition() {
         val pluggedIn = BatteryStatusStore.snapshot()?.pluggedIn ?: return
         val previous = lastBatteryPluggedIn
@@ -1653,17 +1763,33 @@ class IslandView(context: Context) : View(context) {
             // Render the independently scheduled secondary activity as a compact
             // second row. It is not merged into the primary provider's lifecycle.
             secondaryLivePresentation?.let { secondary ->
+                val slotProgress = secondaryLiveActivityTransitionProgress.coerceIn(0f, 1f)
+                val stageProgress = secondaryLiveActivityStageProgress.coerceIn(0f, 1f)
+                val secondarySave = canvas.save()
+                canvas.translate(0f, dp((1f - slotProgress) * 6f))
+                val previousSecondaryAlpha = secondaryPaint.alpha
+                val previousDividerAlpha = dividerPaint.alpha
+                secondaryPaint.alpha = (previousSecondaryAlpha * slotProgress).toInt().coerceIn(0, 255)
+                dividerPaint.alpha = (previousDividerAlpha * slotProgress).toInt().coerceIn(0, 255)
                 canvas.drawLine(dp(14f), dp(120f), width - dp(14f), dp(120f), dividerPaint)
                 secondaryPaint.textSize = dp(9.5f)
+                val stageSave = canvas.save()
+                canvas.translate(0f, dp((1f - stageProgress) * 4f))
+                secondaryPaint.alpha = (previousSecondaryAlpha * slotProgress * stageProgress).toInt().coerceIn(0, 255)
                 canvas.drawText(
                     fitText("${secondary.category} · ${secondary.stage}", contentWidth, secondaryPaint),
                     contentLeft, dp(135f), secondaryPaint
                 )
+                canvas.restoreToCount(stageSave)
+                secondaryPaint.alpha = (previousSecondaryAlpha * slotProgress).toInt().coerceIn(0, 255)
                 secondaryPaint.textSize = dp(8.5f)
                 canvas.drawText(
                     fitText(secondary.detail, contentWidth, secondaryPaint),
                     contentLeft, dp(148f), secondaryPaint
                 )
+                secondaryPaint.alpha = previousSecondaryAlpha
+                dividerPaint.alpha = previousDividerAlpha
+                canvas.restoreToCount(secondarySave)
             }
             textPaint.alpha = oldAlpha
             secondaryPaint.alpha = oldSecondaryAlpha

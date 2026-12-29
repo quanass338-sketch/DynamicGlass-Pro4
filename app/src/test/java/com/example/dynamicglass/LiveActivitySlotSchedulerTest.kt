@@ -75,6 +75,45 @@ class LiveActivitySlotSchedulerTest {
 
 
     @Test
+    fun primaryProviderUpdatesDoNotChangeSecondaryAnimationIdentity() {
+        val secondary = snapshot("provider.two")
+        val before = LiveActivitySlotTransitionPolicy.identity(secondary)
+        snapshot("provider.one", foreground = true)
+        val after = LiveActivitySlotTransitionPolicy.identity(secondary)
+
+        assertEquals(before, after)
+        assertEquals("provider.two|provider.two|实时活动", after.activity)
+    }
+
+    @Test
+    fun replacingSecondaryProviderChangesItsActivityAndStageIdentity() {
+        val first = LiveActivitySlotTransitionPolicy.identity(snapshot("provider.two"))
+        val replacement = LiveActivitySlotTransitionPolicy.identity(snapshot("provider.three"))
+
+        org.junit.Assert.assertNotEquals(first.activity, replacement.activity)
+        org.junit.Assert.assertNotEquals(first.stage, replacement.stage)
+    }
+
+    @Test
+    fun payloadTimestampRefreshDoesNotRestartSecondaryStageAnimation() {
+        val initial = snapshot("provider.two")
+        val refreshed = initial.copy(updatedAt = 99L, text = "新的 ETA")
+        val first = LiveActivitySlotTransitionPolicy.identity(initial)
+        val next = LiveActivitySlotTransitionPolicy.identity(refreshed)
+
+        assertEquals(first.activity, next.activity)
+        assertEquals(first.stage, next.stage)
+    }
+
+    @Test
+    fun emptySecondarySlotHasNoAnimationIdentity() {
+        assertEquals(
+            LiveActivitySlotAnimationIdentity(null, null),
+            LiveActivitySlotTransitionPolicy.identity(null)
+        )
+    }
+
+    @Test
     fun expandedLayoutReservesSpaceForSecondaryActivity() {
         assertEquals(
             LiveActivitySlotLayoutPolicy.SECONDARY_ACTIVITY_HEIGHT_DP,

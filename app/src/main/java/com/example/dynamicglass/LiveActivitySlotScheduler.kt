@@ -34,3 +34,21 @@ internal object LiveActivitySlotLayoutPolicy {
         if (hasSecondaryActivity) SECONDARY_ACTIVITY_HEIGHT_DP
         else 82f + 42f * noticeDetailProgress.coerceIn(0f, 1f)
 }
+
+
+/** Stable per-slot animation keys. Payload/ETA refreshes do not restart transitions. */
+internal data class LiveActivitySlotAnimationIdentity(
+    val activity: String?,
+    val stage: String?
+)
+
+internal object LiveActivitySlotTransitionPolicy {
+    fun identity(snapshot: LiveActivityStore.Snapshot?): LiveActivitySlotAnimationIdentity {
+        if (snapshot == null) return LiveActivitySlotAnimationIdentity(null, null)
+        val presentation = LiveActivityFormatter.format(snapshot)
+        return LiveActivitySlotAnimationIdentity(
+            activity = "${snapshot.activityId}|${snapshot.packageName}|${snapshot.category}",
+            stage = presentation?.let { "${snapshot.activityId}|${it.category}|${it.stage}" }
+        )
+    }
+}
