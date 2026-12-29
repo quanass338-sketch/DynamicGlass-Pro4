@@ -2596,9 +2596,21 @@ class IslandView(context: Context) : View(context) {
             Toast.makeText(context, "原应用提供的回复操作不可变，无法发送内联回复", Toast.LENGTH_SHORT).show()
             return
         }
-        val remoteInputs = action.remoteInputs
-            .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
+        val declaredInputs = action.remoteInputs
+            .filter { it.resultKey.isNotBlank() }
             .distinctBy { it.resultKey }
+        if (NotificationReplyCapabilityPolicy.hasUnsupportedDataOnlyInput(
+                replyInputContract(declaredInputs)
+            )) {
+            Toast.makeText(
+                context,
+                "此回复包含图片或附件输入，当前版本不支持发送附件；请使用原应用回复",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val remoteInputs = declaredInputs
+            .filter { it.allowFreeFormInput || !it.choices.isNullOrEmpty() }
         if (remoteInputs.isEmpty()) {
             Toast.makeText(
                 context,

@@ -295,7 +295,8 @@ class NotificationAccessService : NotificationListenerService() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
         } catch (_: Exception) { sbn.packageName }
         val isCall = notification.category == Notification.CATEGORY_CALL && sbn.isOngoing
-        // Keep ordinary actions and text-reply actions, but never expose data-only inputs.
+        // Keep ordinary actions and all keyed reply inputs. Attachment-only inputs
+        // are retained so the UI can reject unsupported mixed reply contracts safely.
         val actionCandidates = notification.actions.orEmpty().mapNotNull { action ->
             val label = action.title?.toString()?.trim().orEmpty()
             val pendingIntent = action.actionIntent ?: return@mapNotNull null
@@ -305,8 +306,11 @@ class NotificationAccessService : NotificationListenerService() {
             // exposes only data-only inputs (for example image attachments).
             // The current UI supports text/choice inputs, not URI attachments.
             val requiresReply = declaredRemoteInputs.isNotEmpty()
+            // Retain every keyed input in the action contract. Data-only inputs
+            // are not sendable by this text UI, but dropping them here would make
+            // a mixed text+attachment action look like a complete text-only reply.
             val remoteInputs = declaredRemoteInputs
-                .filter { it.resultKey.isNotBlank() && (it.allowFreeFormInput || !it.choices.isNullOrEmpty()) }
+                .filter { it.resultKey.isNotBlank() }
                 .distinctBy { it.resultKey }
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
