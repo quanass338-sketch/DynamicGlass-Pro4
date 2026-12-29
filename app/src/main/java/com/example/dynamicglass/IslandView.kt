@@ -2628,7 +2628,7 @@ class IslandView(context: Context) : View(context) {
                     .setTitle("选择回复")
                     .setItems(choices) { _, which ->
                         sendRemoteReply(
-                            action, remoteInputs,
+                            action, declaredInputs,
                             mapOf(remoteInput.resultKey to choices[which]),
                             noticeKey, noticeTimestamp, actionIndex
                         )
@@ -2670,7 +2670,7 @@ class IslandView(context: Context) : View(context) {
                     val value = input.text?.toString()?.trim().orEmpty()
                     if (value.isNotEmpty()) {
                         sendRemoteReply(
-                            action, remoteInputs, mapOf(remoteInput.resultKey to value),
+                            action, declaredInputs, mapOf(remoteInput.resultKey to value),
                             noticeKey, noticeTimestamp, actionIndex
                         )
                         dialog.dismiss()
@@ -2764,7 +2764,7 @@ class IslandView(context: Context) : View(context) {
                     readValue()?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { key to it }
                 }.toMap()
                 if (values.isNotEmpty()) {
-                    sendRemoteReply(action, remoteInputs, values, noticeKey, noticeTimestamp, actionIndex)
+                    sendRemoteReply(action, declaredInputs, values, noticeKey, noticeTimestamp, actionIndex)
                     dialog.dismiss()
                 } else {
                     Toast.makeText(context, "至少填写一项回复内容", Toast.LENGTH_SHORT).show()
