@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -2390,6 +2391,32 @@ class IslandView(context: Context) : View(context) {
         return true
     }
 
+    /**
+     * Sends a notification PendingIntent as the direct result of a capsule tap.
+     * Android 14+ requires the sender to explicitly contribute BAL privileges;
+     * Android 16+ offers the stricter allow-if-visible mode.
+     */
+    private fun sendUserInitiatedPendingIntent(
+        pendingIntent: PendingIntent,
+        fillInIntent: Intent? = null
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options = ActivityOptions.makeBasic()
+            if (Build.VERSION.SDK_INT >= 36) {
+                options.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                )
+            } else {
+                options.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+            }
+            pendingIntent.send(context, 0, fillInIntent, null, null, null, options.toBundle())
+        } else {
+            pendingIntent.send(context, 0, fillInIntent)
+        }
+    }
+
     private fun openCurrentNoticeApp() {
         val notice = NotificationStore.getCurrent() ?: return
 
@@ -2398,7 +2425,7 @@ class IslandView(context: Context) : View(context) {
         val contentIntent = notice.contentIntent
         if (contentIntent != null) {
             try {
-                contentIntent.send()
+                sendUserInitiatedPendingIntent(contentIntent)
                 NotificationStore.markRead(notice.key)
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 return
@@ -2465,7 +2492,7 @@ class IslandView(context: Context) : View(context) {
             return
         }
         try {
-            action.pendingIntent.send()
+            sendUserInitiatedPendingIntent(action.pendingIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
             Toast.makeText(context, "通知操作已失效，请重新通知", Toast.LENGTH_SHORT).show()
@@ -2768,7 +2795,7 @@ class IslandView(context: Context) : View(context) {
                 acceptedValues.forEach { (key, value) -> putCharSequence(key, value) }
             }
             RemoteInput.addResultsToIntent(remoteInputs.toTypedArray(), fillInIntent, results)
-            action.pendingIntent.send(context, 0, fillInIntent)
+            sendUserInitiatedPendingIntent(action.pendingIntent, fillInIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             Toast.makeText(context, "回复操作已提交，送达状态由原应用确认", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
