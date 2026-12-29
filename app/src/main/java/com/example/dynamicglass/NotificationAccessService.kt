@@ -309,9 +309,10 @@ class NotificationAccessService : NotificationListenerService() {
             // Retain every keyed input in the action contract. Data-only inputs
             // are not sendable by this text UI, but dropping them here would make
             // a mixed text+attachment action look like a complete text-only reply.
+            // Preserve duplicate keys so the reply UI can reject an ambiguous
+            // RemoteInput contract instead of silently changing the app's declaration.
             val remoteInputs = declaredRemoteInputs
                 .filter { it.resultKey.isNotBlank() }
-                .distinctBy { it.resultKey }
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
                 pendingIntent = pendingIntent,
