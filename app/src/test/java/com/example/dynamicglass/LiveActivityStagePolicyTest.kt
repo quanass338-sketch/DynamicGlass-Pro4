@@ -69,6 +69,25 @@ class LiveActivityStagePolicyTest {
             LiveActivityStage.NAVIGATING, LiveActivityStage.UNKNOWN))
     }
 
+    @Test fun stageTransitionRequiresSameSelectedActivityAndPrimaryPanel() {
+        assertTrue(LiveActivityStageTransitionPolicy.shouldAnimateForActivity(
+            "pkg|打车", "pkg|打车", true,
+            LiveActivityStage.RIDE_ASSIGNED, LiveActivityStage.RIDE_IN_TRIP
+        ))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimateForActivity(
+            "pkg-a|打车", "pkg-b|打车", true,
+            LiveActivityStage.RIDE_ASSIGNED, LiveActivityStage.RIDE_IN_TRIP
+        ))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimateForActivity(
+            "pkg|打车", "pkg|打车", false,
+            LiveActivityStage.RIDE_ASSIGNED, LiveActivityStage.RIDE_IN_TRIP
+        ))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimateForActivity(
+            null, "pkg|打车", true,
+            LiveActivityStage.RIDE_ASSIGNED, LiveActivityStage.RIDE_IN_TRIP
+        ))
+    }
+
     @Test fun onlyActiveStagesKeepContinuousAnimationRunning() {
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.DELIVERY_IN_TRANSIT))
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.RIDE_DRIVER_ARRIVED))

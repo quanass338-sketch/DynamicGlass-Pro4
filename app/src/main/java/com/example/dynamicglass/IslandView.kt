@@ -1180,6 +1180,7 @@ class IslandView(context: Context) : View(context) {
         )
 
         if (!shouldAnimate) {
+            cancelLiveActivityStageTransition()
             // Keep the queue and selected key current while notifications, calls,
             // timers or media own the primary panel, but do not animate invisible UI.
             liveActivityPageAnimator?.cancel()
@@ -1233,6 +1234,12 @@ class IslandView(context: Context) : View(context) {
         }
     }
 
+    private fun cancelLiveActivityStageTransition() {
+        liveActivityStageAnimator?.cancel()
+        liveActivityStageAnimator = null
+        liveActivityStageProgress = 1f
+    }
+
     private fun syncLiveActivityContent(current: LiveActivityStore.Snapshot?) {
         if (current == null) return
         val previous = observedSelectedLiveActivity
@@ -1243,7 +1250,12 @@ class IslandView(context: Context) : View(context) {
         val currentStage = LiveActivityStagePolicy.classify(
             current.category, current.headline, current.detail, current.status
         )
-        if (LiveActivityStageTransitionPolicy.shouldAnimate(previousStage, currentStage)) {
+        val sameActivity = previous?.let(::liveActivityKey) == liveActivityKey(current)
+        if (LiveActivityStageTransitionPolicy.shouldAnimateForActivity(
+                previous?.let(::liveActivityKey), liveActivityKey(current),
+                IslandActivityScheduler.primaryActivity() == IslandActivityScheduler.Activity.LIVE_ACTIVITY,
+                previousStage, currentStage
+            )) {
             liveActivityStageAnimator?.cancel()
             liveActivityStageProgress = 0f
             liveActivityStageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1272,6 +1284,8 @@ class IslandView(context: Context) : View(context) {
                 })
                 start()
             }
+        } else if (!sameActivity || currentStage == LiveActivityStage.UNKNOWN) {
+            cancelLiveActivityStageTransition()
         }
         if (!LiveActivityContentTransitionPolicy.shouldAnimate(previous, current)) return
 
@@ -1315,6 +1329,7 @@ class IslandView(context: Context) : View(context) {
     ) {
         val nextKey = liveActivityKey(activity)
         if (nextKey == selectedLiveActivityKey) return
+        cancelLiveActivityStageTransition()
         selectedLiveActivityKey = nextKey
         observedSelectedLiveActivity = activity
         liveActivityContentAnimator?.cancel()

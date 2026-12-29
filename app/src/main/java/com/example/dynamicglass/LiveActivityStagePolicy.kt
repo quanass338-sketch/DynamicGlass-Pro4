@@ -27,6 +27,17 @@ object LiveActivityStageTransitionPolicy {
         previous != LiveActivityStage.UNKNOWN &&
             current != LiveActivityStage.UNKNOWN &&
             previous != current
+
+    fun shouldAnimateForActivity(
+        previousActivityKey: String?,
+        currentActivityKey: String,
+        isPrimaryPanel: Boolean,
+        previous: LiveActivityStage,
+        current: LiveActivityStage
+    ): Boolean = isPrimaryPanel &&
+        !previousActivityKey.isNullOrBlank() &&
+        previousActivityKey == currentActivityKey &&
+        shouldAnimate(previous, current)
 }
 
 object LiveActivityStagePolicy {
