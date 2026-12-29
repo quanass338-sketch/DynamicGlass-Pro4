@@ -460,10 +460,11 @@ object NotificationStore {
     }
 
     fun replaceAll(newItems: List<NoticeItem>) {
+        // Sort and enforce the queue limit with the same priority-aware
+        // ordering used by incremental updates. Timestamp-only truncation here
+        // could discard an older urgent notice before it gets ranked.
         val cleaned = newItems.mapNotNull { sanitize(it) }
             .distinctBy { it.key }
-            .sortedByDescending { it.timestamp }
-            .take(MAX_NOTICES)
         synchronized(lock) {
             val selectedKey = items.getOrNull(currentIndex)?.key
             val retainedReadKeys = readKeys.intersect(cleaned.map { it.key }.toSet())
@@ -475,6 +476,7 @@ object NotificationStore {
             items.addAll(cleaned)
             if (selectedGroupPackage != null && items.none { groupKey(it) == selectedGroupPackage }) selectedGroupPackage = null
             sortGroupedLocked()
+            while (items.size > MAX_NOTICES) items.removeAt(items.lastIndex)
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             normalizeSelectionLocked()

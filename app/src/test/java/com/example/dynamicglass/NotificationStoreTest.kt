@@ -554,6 +554,31 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun replaceAll_keepsOlderHighPriorityNoticeWhenEnforcingQueueLimit() {
+        val recentNotices = (1..16).map { index ->
+            notice(
+                "recent-$index",
+                timestamp = (1_000L - index),
+                priority = 0,
+                packageName = "recent-$index"
+            )
+        }
+        val olderUrgent = notice(
+            "older-urgent",
+            timestamp = 1L,
+            priority = 5,
+            packageName = "urgent-app"
+        )
+
+        NotificationStore.replaceAll(recentNotices + olderUrgent)
+
+        assertEquals(15, NotificationStore.getCount())
+        assertEquals("older-urgent", NotificationStore.getCurrent()?.key)
+        assertTrue(NotificationStore.getAll().any { it.key == "older-urgent" })
+        assertFalse(NotificationStore.getAll().any { it.key == "recent-16" })
+    }
+
+    @Test
     fun priorityIncreaseDuringSnapshotSyncPreemptsCombinedQueueSelection() {
         NotificationStore.replaceAll(
             listOf(
