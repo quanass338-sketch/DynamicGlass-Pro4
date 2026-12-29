@@ -36,4 +36,33 @@ class NotificationReplyPayloadPolicyTest {
             )
         )
     }
+    @Test
+    fun rejectsWhitespaceOnlyValuesAndNormalizesSurroundingWhitespace() {
+        assertEquals(
+            mapOf("text" to "hello"),
+            NotificationReplyPayloadPolicy.acceptedValues(
+                validResultKeys = setOf("text", "blank"),
+                values = mapOf("text" to "  hello  ", "blank" to "   \n\t")
+            )
+        )
+    }
+
+    @Test
+    fun rejectsBlankDeclaredKeysAndEmptyContracts() {
+        assertEquals(
+            emptyMap<String, CharSequence>(),
+            NotificationReplyPayloadPolicy.acceptedValues(
+                validResultKeys = setOf(" "),
+                values = mapOf(" " to "hello")
+            )
+        )
+        assertEquals(
+            emptyMap<String, CharSequence>(),
+            NotificationReplyPayloadPolicy.acceptedValues(
+                validResultKeys = emptySet(),
+                values = mapOf("text" to "hello")
+            )
+        )
+    }
+
 }
