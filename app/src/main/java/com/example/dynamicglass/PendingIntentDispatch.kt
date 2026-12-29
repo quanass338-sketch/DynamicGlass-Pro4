@@ -14,6 +14,18 @@ import android.os.Build
  * supported releases use ALLOWED because the narrower mode is not available.
  */
 internal object PendingIntentDispatch {
+    /** Wraps a launcher intent so Android's PendingIntent BAL opt-in also applies to fallback launches. */
+    fun createActivityPendingIntent(
+        context: Context,
+        intent: Intent,
+        requestCode: Int
+    ): PendingIntent = PendingIntent.getActivity(
+        context,
+        requestCode,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     fun send(
         context: Context,
         pendingIntent: PendingIntent,

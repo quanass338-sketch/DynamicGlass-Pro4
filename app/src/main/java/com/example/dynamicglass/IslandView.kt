@@ -2415,8 +2415,16 @@ class IslandView(context: Context) : View(context) {
                 Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
                 return
             }
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(launchIntent)
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            // A direct startActivity() from an overlay service can be blocked by
+            // Android's background-activity-start rules even though the tap is user initiated.
+            // Route the fallback through the same explicitly opted-in PendingIntent path.
+            val fallback = PendingIntentDispatch.createActivityPendingIntent(
+                context,
+                launchIntent,
+                notice.key.hashCode()
+            )
+            PendingIntentDispatch.send(context, fallback)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         } catch (_: Exception) {
             Toast.makeText(context, "无法打开此应用", Toast.LENGTH_SHORT).show()
