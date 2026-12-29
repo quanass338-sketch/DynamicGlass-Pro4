@@ -2632,15 +2632,26 @@ class IslandView(context: Context) : View(context) {
             if (!remoteInput.allowFreeFormInput && !choices.isNullOrEmpty()) {
                 val dialog = AlertDialog.Builder(context)
                     .setTitle("选择回复")
-                    .setItems(choices) { _, which ->
-                        sendRemoteReply(
-                            action, declaredInputs,
-                            mapOf(remoteInput.resultKey to choices[which]),
-                            noticeKey, noticeTimestamp, actionIndex
-                        )
-                    }
+                    .setSingleChoiceItems(choices, -1, null)
                     .setNegativeButton("取消", null)
+                    .setPositiveButton("发送", null)
                     .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val selected = dialog.listView.checkedItemPosition
+                        if (selected in choices.indices) {
+                            if (sendRemoteReply(
+                                    action, declaredInputs,
+                                    mapOf(remoteInput.resultKey to choices[selected]),
+                                    noticeKey, noticeTimestamp, actionIndex
+                                )) {
+                                dialog.dismiss()
+                            }
+                        } else {
+                            Toast.makeText(context, "请选择回复内容", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 showTrackedInlineReplyDialog(dialog, action, noticeKey, noticeTimestamp, actionIndex)
                 return
             }
@@ -2675,11 +2686,12 @@ class IslandView(context: Context) : View(context) {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val value = input.text?.toString()?.trim().orEmpty()
                     if (value.isNotEmpty()) {
-                        sendRemoteReply(
-                            action, declaredInputs, mapOf(remoteInput.resultKey to value),
-                            noticeKey, noticeTimestamp, actionIndex
-                        )
-                        dialog.dismiss()
+                        if (sendRemoteReply(
+                                action, declaredInputs, mapOf(remoteInput.resultKey to value),
+                                noticeKey, noticeTimestamp, actionIndex
+                            )) {
+                            dialog.dismiss()
+                        }
                     } else {
                         input.error = "请输入回复内容"
                     }
@@ -2770,8 +2782,9 @@ class IslandView(context: Context) : View(context) {
                     readValue()?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { key to it }
                 }.toMap()
                 if (values.isNotEmpty()) {
-                    sendRemoteReply(action, declaredInputs, values, noticeKey, noticeTimestamp, actionIndex)
-                    dialog.dismiss()
+                    if (sendRemoteReply(action, declaredInputs, values, noticeKey, noticeTimestamp, actionIndex)) {
+                        dialog.dismiss()
+                    }
                 } else {
                     Toast.makeText(context, "至少填写一项回复内容", Toast.LENGTH_SHORT).show()
                 }
@@ -2787,10 +2800,10 @@ class IslandView(context: Context) : View(context) {
         noticeKey: String,
         noticeTimestamp: Long,
         actionIndex: Int
-    ) {
+    ): Boolean {
         if (!NotificationReplyPendingIntentPolicy.canSendRemoteInput(action.pendingIntent.isImmutable)) {
             Toast.makeText(context, "原应用提供的回复操作不可变，无法发送内联回复", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         val currentNotice = NotificationStore.getCurrent()
         val currentAction = currentNotice?.actions?.getOrNull(actionIndex)
@@ -2807,7 +2820,7 @@ class IslandView(context: Context) : View(context) {
             !NotificationReplyInputPolicy.matches(capturedInputContract, currentInputContract)
         ) {
             Toast.makeText(context, "原通知已更新或失效，请重新打开回复", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
 
         val acceptedValues = NotificationReplyPayloadPolicy.acceptedValues(
@@ -2816,7 +2829,7 @@ class IslandView(context: Context) : View(context) {
         )
         if (acceptedValues.isEmpty()) {
             Toast.makeText(context, "没有可发送的回复内容", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
 
         try {
@@ -2828,8 +2841,10 @@ class IslandView(context: Context) : View(context) {
             sendUserInitiatedPendingIntent(action.pendingIntent, fillInIntent)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             Toast.makeText(context, "回复操作已提交，送达状态由原应用确认", Toast.LENGTH_SHORT).show()
+            return true
         } catch (_: Exception) {
             Toast.makeText(context, "回复发送失败，通知可能已失效", Toast.LENGTH_SHORT).show()
+            return false
         }
     }
 
