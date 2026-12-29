@@ -32,6 +32,9 @@ class NotificationAccessService : NotificationListenerService() {
     private val mediaRefreshGate = MediaRefreshGate()
     private val mediaSessionHandler = Handler(Looper.getMainLooper())
     private val mediaSessionRefreshRunnable = Runnable { refreshMediaController() }
+    // Coalesce media-session binder queries on the notification worker, never on the UI thread.
+    private var pendingMediaRefreshState: Pair<Long, Long>? = null
+    private val mediaRefreshRunnable = Runnable { performMediaControllerRefresh() }
     private val activeSessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { scheduleMediaControllerRefresh() }
     private var registeredMediaSessionManager: MediaSessionManager? = null
@@ -167,6 +170,8 @@ class NotificationAccessService : NotificationListenerService() {
     /** Must be called while holding lifecycleLock. */
     private fun unregisterMediaSessionListenerLocked() {
         mediaSessionHandler.removeCallbacks(mediaSessionRefreshRunnable)
+        notificationWorker.removeCallbacks(mediaRefreshRunnable)
+        pendingMediaRefreshState = null
         val sessions = registeredMediaSessionManager
         registeredMediaSessionManager = null
         mediaSessionListenerRegistered = false
@@ -180,10 +185,30 @@ class NotificationAccessService : NotificationListenerService() {
     }
 
     private fun refreshMediaController() {
-        val requestState = synchronized(lifecycleLock) {
+        synchronized(lifecycleLock) {
             if (!listenerConnected) return
-            lifecycleGeneration to mediaRefreshGate.beginRefresh()
+            pendingMediaRefreshState = lifecycleGeneration to mediaRefreshGate.beginRefresh()
+            // Keep only the newest request. An in-flight older query is rejected by its token.
+            notificationWorker.removeCallbacks(mediaRefreshRunnable)
+            notificationWorker.post(mediaRefreshRunnable)
         }
+    }
+
+    /**
+     * Binder queries and notification matching run off the main thread. Only the
+     * final MediaBridge publication is returned to the main thread.
+     */
+    private fun performMediaControllerRefresh() {
+        val requestState = synchronized(lifecycleLock) {
+            val pending = pendingMediaRefreshState ?: return
+            pendingMediaRefreshState = null
+            if (!listenerConnected ||
+                lifecycleGeneration != pending.first ||
+                !mediaRefreshGate.isCurrent(pending.second)
+            ) return
+            pending
+        }
+
         try {
             val sessions = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
             val activeList = sessions.getActiveSessions(
@@ -205,37 +230,42 @@ class NotificationAccessService : NotificationListenerService() {
                     }
                 )
             } ?: false
-            synchronized(lifecycleLock) {
-                if (listenerConnected &&
-                    lifecycleGeneration == requestState.first &&
-                    mediaRefreshGate.isCurrent(requestState.second)
-                ) {
-                    if (matchingSourceNotification != null) {
+
+            mediaSessionHandler.post {
+                synchronized(lifecycleLock) {
+                    if (listenerConnected &&
+                        lifecycleGeneration == requestState.first &&
+                        mediaRefreshGate.isCurrent(requestState.second)
+                    ) {
                         MediaBridge.setMatchingSourceNotification(matchingSourceNotification)
+                        MediaBridge.attach(active)
                     }
-                    MediaBridge.attach(active)
                 }
             }
         } catch (e: SecurityException) {
-            synchronized(lifecycleLock) {
-                if (listenerConnected &&
-                    lifecycleGeneration == requestState.first &&
-                    mediaRefreshGate.isCurrent(requestState.second)
-                ) {
-                    NotificationStore.isPermissionGranted = false
-                    MediaBridge.attach(null)
+            mediaSessionHandler.post {
+                synchronized(lifecycleLock) {
+                    if (listenerConnected &&
+                        lifecycleGeneration == requestState.first &&
+                        mediaRefreshGate.isCurrent(requestState.second)
+                    ) {
+                        NotificationStore.isPermissionGranted = false
+                        MediaBridge.attach(null)
+                    }
                 }
             }
             Log.w(TAG, "Notification access not granted", e)
         } catch (e: Exception) {
-            synchronized(lifecycleLock) {
-                if (listenerConnected &&
-                    lifecycleGeneration == requestState.first &&
-                    mediaRefreshGate.isCurrent(requestState.second)
-                ) {
-                    // Do not keep a stale "source notification exists" decision
-                    // after a failed refresh; otherwise fallback controls can stay hidden.
-                    MediaBridge.setMatchingSourceNotification(false)
+            mediaSessionHandler.post {
+                synchronized(lifecycleLock) {
+                    if (listenerConnected &&
+                        lifecycleGeneration == requestState.first &&
+                        mediaRefreshGate.isCurrent(requestState.second)
+                    ) {
+                        // Do not keep a stale "source notification exists" decision
+                        // after a failed refresh; otherwise fallback controls can stay hidden.
+                        MediaBridge.setMatchingSourceNotification(false)
+                    }
                 }
             }
             Log.w(TAG, "Unable to read media sessions", e)
