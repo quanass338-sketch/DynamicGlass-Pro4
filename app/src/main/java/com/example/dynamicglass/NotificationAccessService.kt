@@ -309,7 +309,7 @@ class NotificationAccessService : NotificationListenerService() {
             // Preserve every declared input, including blank and duplicate keys.
             // The reply contract validator must see the original declaration and
             // reject malformed keys instead of silently sanitizing the contract.
-            val remoteInputs = declaredRemoteInputs
+            val remoteInputs = declaredRemoteInputs.toList()
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
                 pendingIntent = pendingIntent,
