@@ -554,6 +554,33 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun higherPriorityPreemptionKeepsTwoCardPageAndSelectionAligned() {
+        NotificationStore.replaceAll(
+            (1..5).map { index ->
+                notice(
+                    "notice-$index",
+                    timestamp = (1_000L - index),
+                    priority = 1,
+                    packageName = "app-$index"
+                )
+            }
+        )
+        NotificationStore.selectPageItem(true)
+        assertEquals("notice-2", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.addOrUpdate(
+            notice("urgent", timestamp = 10L, priority = 5, packageName = "urgent-app")
+        )
+
+        val page = NotificationStore.pageSnapshot()
+        assertEquals("urgent", NotificationStore.getCurrent()?.key)
+        assertEquals("urgent", page.first?.key)
+        assertEquals(0, page.selectedIndex)
+        assertEquals(0, page.pageIndex)
+        assertEquals(3, page.pageCount)
+    }
+
+    @Test
     fun replaceAll_keepsOlderHighPriorityNoticeWhenEnforcingQueueLimit() {
         val recentNotices = (1..16).map { index ->
             notice(
