@@ -51,4 +51,16 @@ internal object LiveActivitySlotTransitionPolicy {
             stage = presentation?.let { "${snapshot.activityId}|${it.category}|${it.stage}" }
         )
     }
+
+    /** A prior row needs an exit animation only when its slot identity or stage changes. */
+    fun shouldAnimateExit(
+        previous: LiveActivityStore.Snapshot?,
+        next: LiveActivityStore.Snapshot?
+    ): Boolean {
+        if (previous == null) return false
+        val previousIdentity = identity(previous)
+        val nextIdentity = identity(next)
+        return previousIdentity.activity != nextIdentity.activity ||
+            previousIdentity.stage != nextIdentity.stage
+    }
 }

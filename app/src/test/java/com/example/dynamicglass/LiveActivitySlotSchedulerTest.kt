@@ -117,6 +117,43 @@ class LiveActivitySlotSchedulerTest {
     }
 
     @Test
+    fun removedSecondaryActivityRequiresExitAnimation() {
+        assertEquals(true, LiveActivitySlotTransitionPolicy.shouldAnimateExit(
+            snapshot("provider.two"), null
+        ))
+    }
+
+    @Test
+    fun replacingSecondaryProviderRequiresExitAnimation() {
+        assertEquals(true, LiveActivitySlotTransitionPolicy.shouldAnimateExit(
+            snapshot("provider.two"), snapshot("provider.three")
+        ))
+    }
+
+    @Test
+    fun changedSecondaryStageRequiresExitAnimation() {
+        val previous = snapshot("provider.two", activityId = "activity-2")
+        val next = previous.copy(text = "配送状态已经改变", updatedAt = 2L)
+
+        assertEquals(true, LiveActivitySlotTransitionPolicy.shouldAnimateExit(previous, next))
+    }
+
+    @Test
+    fun timestampRefreshDoesNotRequireExitAnimation() {
+        val previous = snapshot("provider.two")
+        val next = previous.copy(updatedAt = 99L)
+
+        assertEquals(false, LiveActivitySlotTransitionPolicy.shouldAnimateExit(previous, next))
+    }
+
+    @Test
+    fun firstActivityDoesNotRequireExitAnimation() {
+        assertEquals(false, LiveActivitySlotTransitionPolicy.shouldAnimateExit(
+            null, snapshot("provider.two")
+        ))
+    }
+
+    @Test
     fun expandedLayoutReservesSpaceForSecondaryActivity() {
         assertEquals(
             LiveActivitySlotLayoutPolicy.SECONDARY_ACTIVITY_HEIGHT_DP,

@@ -931,7 +931,7 @@ class IslandView(context: Context) : View(context) {
         val activityChanged = identity.activity != lastSecondaryLiveActivityIdentity
         val stageChanged = identity.stage != lastSecondaryLiveActivityStageIdentity
 
-        if ((activityChanged || stageChanged) && previousSnapshot != null) {
+        if (LiveActivitySlotTransitionPolicy.shouldAnimateExit(previousSnapshot, snapshot)) {
             val previousPresentation = LiveActivityFormatter.format(previousSnapshot)
             if (previousPresentation != null) {
                 secondaryLiveActivityExitAnimator?.cancel()
