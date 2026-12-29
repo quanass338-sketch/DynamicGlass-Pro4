@@ -535,6 +535,62 @@ class NotificationStoreTest {
         }
     }
 
+    @Test
+    fun priorityReordering_keepsSelectedNoticeAndAppFilterStable() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("a-first", timestamp = 400L, priority = 0, packageName = "app-a"),
+                notice("a-selected", timestamp = 300L, priority = 0, packageName = "app-a"),
+                notice("b-normal", timestamp = 200L, priority = 0, packageName = "app-b")
+            )
+        )
+        assertTrue(NotificationStore.selectGroup("app-a"))
+        NotificationStore.next()
+        assertEquals("a-selected", NotificationStore.getCurrent()?.key)
+
+        // A newly arriving urgent notice moves app-b ahead of app-a.
+        NotificationStore.addOrUpdate(
+            notice("b-urgent", timestamp = 500L, priority = 5, packageName = "app-b")
+        )
+        assertEquals("app-a", NotificationStore.selectedGroup())
+        assertEquals("a-selected", NotificationStore.getCurrent()?.key)
+
+        // Updating the selected item can reorder both its app group and its
+        // position within that group, but must not steal the user's selection.
+        NotificationStore.addOrUpdate(
+            notice("a-selected", title = "Urgent update", timestamp = 600L, priority = 5, packageName = "app-a")
+        )
+        assertEquals("app-a", NotificationStore.selectedGroup())
+        assertEquals("a-selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Urgent update", NotificationStore.getCurrent()?.title)
+    }
+
+    @Test
+    fun priorityReordering_duringActiveSnapshotSync_preservesSelectedNotice() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("a-first", timestamp = 400L, priority = 0, packageName = "app-a"),
+                notice("a-selected", timestamp = 300L, priority = 0, packageName = "app-a"),
+                notice("b-normal", timestamp = 200L, priority = 0, packageName = "app-b")
+            )
+        )
+        assertTrue(NotificationStore.selectGroup("app-a"))
+        NotificationStore.next()
+        assertEquals("a-selected", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.replaceAll(
+            listOf(
+                notice("b-urgent", timestamp = 500L, priority = 5, packageName = "app-b"),
+                notice("a-first", timestamp = 400L, priority = 0, packageName = "app-a"),
+                notice("a-selected", title = "Synced urgent update", timestamp = 600L, priority = 5, packageName = "app-a")
+            )
+        )
+
+        assertEquals("app-a", NotificationStore.selectedGroup())
+        assertEquals("a-selected", NotificationStore.getCurrent()?.key)
+        assertEquals("Synced urgent update", NotificationStore.getCurrent()?.title)
+    }
+
     private fun notice(
         key: String,
         title: String = key,
