@@ -536,6 +536,45 @@ class NotificationStoreTest {
     }
 
     @Test
+    fun higherPriorityNotificationPreemptsCombinedQueueSelection() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("normal", timestamp = 500L, priority = 1, packageName = "chat"),
+                notice("older", timestamp = 400L, priority = 1, packageName = "mail")
+            )
+        )
+        NotificationStore.next()
+        assertEquals("older", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.addOrUpdate(
+            notice("urgent", timestamp = 600L, priority = 5, packageName = "alerts")
+        )
+
+        assertEquals("urgent", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
+    fun priorityIncreaseDuringSnapshotSyncPreemptsCombinedQueueSelection() {
+        NotificationStore.replaceAll(
+            listOf(
+                notice("normal", timestamp = 500L, priority = 1, packageName = "chat"),
+                notice("urgent", timestamp = 400L, priority = 1, packageName = "mail")
+            )
+        )
+        NotificationStore.next()
+        assertEquals("urgent", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.replaceAll(
+            listOf(
+                notice("normal", timestamp = 500L, priority = 1, packageName = "chat"),
+                notice("urgent", timestamp = 600L, priority = 5, packageName = "mail")
+            )
+        )
+
+        assertEquals("urgent", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
     fun priorityReordering_keepsSelectedNoticeAndAppFilterStable() {
         NotificationStore.replaceAll(
             listOf(

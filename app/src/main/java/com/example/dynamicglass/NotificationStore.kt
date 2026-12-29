@@ -162,6 +162,16 @@ object NotificationStore {
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             normalizeSelectionLocked()
+            val selectedPriority = items.getOrNull(currentIndex)?.queuePriority()
+            val highestPriority = items.firstOrNull()?.queuePriority()
+            if (NotificationPreemptionPolicy.shouldPreempt(
+                    selectedPriority = selectedPriority,
+                    highestPriority = highestPriority,
+                    isGroupFiltered = selectedGroupPackage != null
+                )
+            ) {
+                currentIndex = 0
+            }
             !existed
         }
         notifyListeners()
@@ -468,6 +478,16 @@ object NotificationStore {
             currentIndex = selectedKey?.let { key -> items.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
                 ?: 0
             normalizeSelectionLocked()
+            val selectedPriority = items.getOrNull(currentIndex)?.queuePriority()
+            val highestPriority = items.firstOrNull()?.queuePriority()
+            if (NotificationPreemptionPolicy.shouldPreempt(
+                    selectedPriority = selectedPriority,
+                    highestPriority = highestPriority,
+                    isGroupFiltered = selectedGroupPackage != null
+                )
+            ) {
+                currentIndex = 0
+            }
         }
         notifyListeners()
     }
