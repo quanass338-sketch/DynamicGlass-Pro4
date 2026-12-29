@@ -91,8 +91,10 @@ internal object MediaFftReducer {
 
     fun reduce(fft: ByteArray, barCount: Int = BAR_COUNT): FloatArray {
         if (barCount <= 0) return FloatArray(0)
+        // Android layout: DC at [0], Nyquist at [1], then (real, imaginary)
+        // pairs at [2*k] and [2*k+1] for bins 1 until N/2.
+        if (fft.size < 4 || fft.size % 2 != 0) return FloatArray(barCount)
         val binCount = fft.size / 2
-        if (binCount <= 1) return FloatArray(barCount)
         val maxBin = (binCount - 1).coerceAtLeast(1)
         return FloatArray(barCount) { band ->
             val startFraction = band.toDouble() / barCount
@@ -102,8 +104,8 @@ internal object MediaFftReducer {
             var sum = 0.0
             var count = 0
             for (bin in start..end) {
-                val realIndex = bin * 2 - 1
-                val imaginaryIndex = bin * 2
+                val realIndex = bin * 2
+                val imaginaryIndex = realIndex + 1
                 if (imaginaryIndex >= fft.size) continue
                 val real = fft[realIndex].toInt()
                 val imaginary = fft[imaginaryIndex].toInt()
