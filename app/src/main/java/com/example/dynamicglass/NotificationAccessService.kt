@@ -10,6 +10,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -20,6 +21,8 @@ class NotificationAccessService : NotificationListenerService() {
     // A single worker preserves the order in which posted/removed events are received.
     private val notificationWorkerThread = HandlerThread("DynamicGlass-Notifications").apply { start() }
     private val notificationWorker = Handler(notificationWorkerThread.looper)
+    private val workerMetrics = NotificationWorkerMetrics()
+    private var mediaRefreshEnqueuedAtNanos = 0L
 
     @Volatile
     private var listenerConnected = false
@@ -34,7 +37,12 @@ class NotificationAccessService : NotificationListenerService() {
     private val mediaSessionRefreshRunnable = Runnable { refreshMediaController() }
     // Coalesce media-session binder queries on the notification worker, never on the UI thread.
     private var pendingMediaRefreshState: Pair<Long, Long>? = null
-    private val mediaRefreshRunnable = Runnable { performMediaControllerRefresh() }
+    private val mediaRefreshRunnable = Runnable {
+        runMeasuredWorkerTask(
+            NotificationWorkerTaskType.MEDIA_REFRESH,
+            mediaRefreshEnqueuedAtNanos
+        ) { performMediaControllerRefresh() }
+    }
     private val activeSessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { scheduleMediaControllerRefresh() }
     private var registeredMediaSessionManager: MediaSessionManager? = null
@@ -71,8 +79,8 @@ class NotificationAccessService : NotificationListenerService() {
             notificationSnapshotGate.onNotificationPosted()
             lifecycleGeneration
         }
-        notificationWorker.post {
-            if (!isCurrentLifecycle(requestGeneration)) return@post
+        postWorkerTask(NotificationWorkerTaskType.NOTIFICATION_POSTED) {
+            if (!isCurrentLifecycle(requestGeneration)) return@postWorkerTask
             try {
                 if (!shouldIgnoreNotification(sbn)) {
                     val item = processNotification(sbn)
@@ -101,13 +109,57 @@ class NotificationAccessService : NotificationListenerService() {
             notificationSnapshotGate.onNotificationRemoved()
             lifecycleGeneration
         }
-        notificationWorker.post {
+        postWorkerTask(NotificationWorkerTaskType.NOTIFICATION_REMOVED) {
             synchronized(lifecycleLock) {
                 if (listenerConnected && lifecycleGeneration == requestGeneration) {
                     NotificationStore.removeByKey(notificationKey)
                 }
             }
             mediaSessionHandler.post { refreshMediaController() }
+        }
+    }
+
+
+    /**
+     * Adds a task to the ordered worker queue and records timing only when DEBUG
+     * logging is enabled. The task itself is never dropped or coalesced here.
+     */
+    private fun postWorkerTask(type: NotificationWorkerTaskType, task: () -> Unit) {
+        val enqueuedAtNanos = SystemClock.elapsedRealtimeNanos()
+        notificationWorker.post {
+            runMeasuredWorkerTask(type, enqueuedAtNanos, task)
+        }
+    }
+
+    private fun runMeasuredWorkerTask(
+        type: NotificationWorkerTaskType,
+        enqueuedAtNanos: Long,
+        task: () -> Unit
+    ) {
+        if (!Log.isLoggable(TAG, Log.DEBUG)) {
+            task()
+            return
+        }
+
+        val startedAtNanos = SystemClock.elapsedRealtimeNanos()
+        try {
+            task()
+        } finally {
+            val finishedAtNanos = SystemClock.elapsedRealtimeNanos()
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            workerMetrics.record(type, enqueuedAtNanos, startedAtNanos, finishedAtNanos, nowElapsedMs)
+            val window = workerMetrics.snapshotIfWindowElapsed(
+                nowElapsedMs,
+                WORKER_METRICS_LOG_INTERVAL_MS
+            )
+            if (!window.isNullOrEmpty()) {
+                val summary = window.joinToString(separator = "; ") { stats ->
+                    "${stats.type.label}: n=${stats.count}, " +
+                        "queueAvg=${stats.averageQueueWaitMs}ms, queueMax=${stats.maxQueueWaitMs}ms, " +
+                        "runAvg=${stats.averageExecutionMs}ms, runMax=${stats.maxExecutionMs}ms"
+                }
+                Log.d(TAG, "Worker timing window: $summary")
+            }
         }
     }
 
@@ -194,6 +246,7 @@ class NotificationAccessService : NotificationListenerService() {
             pendingMediaRefreshState = lifecycleGeneration to mediaRefreshGate.beginRefresh()
             // Keep only the newest request. An in-flight older query is rejected by its token.
             notificationWorker.removeCallbacks(mediaRefreshRunnable)
+            mediaRefreshEnqueuedAtNanos = SystemClock.elapsedRealtimeNanos()
             notificationWorker.post(mediaRefreshRunnable)
         }
     }
@@ -281,7 +334,7 @@ class NotificationAccessService : NotificationListenerService() {
             if (!listenerConnected) return
             notificationSnapshotGate.beginSnapshot(lifecycleGeneration)
         }
-        notificationWorker.post {
+        postWorkerTask(NotificationWorkerTaskType.ACTIVE_SNAPSHOT) {
             try {
                 val list = activeNotifications
                     ?.filterNot(::shouldIgnoreNotification)
@@ -381,5 +434,6 @@ class NotificationAccessService : NotificationListenerService() {
     companion object {
         private const val TAG = "DynamicGlass-Listener"
         private const val MEDIA_SESSION_REFRESH_DEBOUNCE_MS = 120L
+        private const val WORKER_METRICS_LOG_INTERVAL_MS = 30_000L
     }
 }
