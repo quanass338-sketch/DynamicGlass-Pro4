@@ -2402,14 +2402,18 @@ class IslandView(context: Context) : View(context) {
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val options = ActivityOptions.makeBasic()
-            if (Build.VERSION.SDK_INT >= 36) {
-                options.setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
-                )
-            } else {
-                options.setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                )
+            when (PendingIntentBackgroundLaunchPolicy.modeForSdk(Build.VERSION.SDK_INT)) {
+                PendingIntentBackgroundLaunchPolicy.SenderMode.ALLOW_IF_VISIBLE -> {
+                    options.setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                    )
+                }
+                PendingIntentBackgroundLaunchPolicy.SenderMode.ALLOWED -> {
+                    options.setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                PendingIntentBackgroundLaunchPolicy.SenderMode.LEGACY -> Unit
             }
             pendingIntent.send(context, 0, fillInIntent, null, null, null, options.toBundle())
         } else {
