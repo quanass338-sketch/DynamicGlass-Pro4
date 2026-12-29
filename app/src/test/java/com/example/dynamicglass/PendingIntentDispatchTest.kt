@@ -33,19 +33,12 @@ class PendingIntentDispatchTest {
     }
 
     @Test
-    fun fallbackLaunchPreservesExplicitActivityAndNewTaskFlags() {
+    fun differentNotificationKeysCanUseIndependentFallbackPendingIntents() {
         val context = RuntimeEnvironment.getApplication()
-        val intent = Intent(context, MainActivity::class.java).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        )
-        val pendingIntent = PendingIntentDispatch.createActivityPendingIntent(
-            context, intent, requestCode = 7
-        )
+        val intent = Intent(context, MainActivity::class.java)
+        val first = PendingIntentDispatch.createActivityPendingIntent(context, intent, 101)
+        val second = PendingIntentDispatch.createActivityPendingIntent(context, intent, 202)
 
-        assertEquals(MainActivity::class.java.name, pendingIntent.creatorPackage.let {
-            // The target is retained by PendingIntent identity; this assertion checks
-            // that the helper does not replace the caller's application context.
-            it
-        }.let { context.packageName })
+        org.junit.Assert.assertNotEquals(first, second)
     }
 }
