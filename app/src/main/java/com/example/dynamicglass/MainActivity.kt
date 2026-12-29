@@ -151,7 +151,7 @@ class MainActivity : Activity() {
             text = "服务：${if (serviceActive) "运行中" else "未运行"}  |  显示：${if (overlayActive) "自定义胶囊" else if (serviceActive) "系统通知模式" else "未启动"}  |  悬浮窗：${if (overlayGranted) "已授权" else "未授权"}  |  通知：$noticeText  |  通话：${if (callPermission) "已授权" else "未授权"}  |  活动读取：${if (accessibilityEnabled) "已开启" else "未开启"}  |  锁屏活动：$liveUpdateText"
             setTextColor(if (serviceActive && noticeEnabled) 0xFF69F0AE.toInt() else 0xFFFFB74D.toInt())
         }
-        themeHeaderLabel?.text = "玻璃主题（切换即生效，当前：${currentTheme.displayName}）"
+        themeHeaderLabel?.text = "胶囊强调色与动态效果（切换即生效，当前：${currentTheme.displayName}）"
         themeButtons.forEach { (theme, btn) -> btn.text = "${if (theme == currentTheme) "✓ " else ""}${theme.displayName}" }
         positionButton?.text = if (isBottom) "当前位置：底部（点击切到顶部）" else "当前位置：顶部（点击切到底部）"
         val visualizerEnabled = prefs.getBoolean(MediaVisualizerController.PREF_ENABLED, false)
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
 
         val deviceSubtitle = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
         addFull(label("DynamicGlass Pro 5.0", 24f))
-        addFull(label("$deviceSubtitle · 玻璃拟态灵动岛", 13f, 0xFF9FB8D8.toInt()))
+        addFull(label("$deviceSubtitle · 纯黑胶囊灵动岛", 13f, 0xFF9FB8D8.toInt()))
         addFull(label("运行与权限状态", 17f))
         statusLabel = label("", 12f, 0xFFFFB74D.toInt()).also(::addFull)
 

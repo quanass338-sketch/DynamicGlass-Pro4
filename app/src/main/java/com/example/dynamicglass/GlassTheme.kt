@@ -16,7 +16,7 @@ enum class GlassTheme(
 ) {
     ICE_BLUE(
         id = "ice_blue",
-        displayName = "冰蓝玻璃",
+        displayName = "冰蓝强调色",
         bgStartColor = Color.argb(185, 16, 42, 72),
         bgEndColor = Color.argb(165, 28, 76, 120),
         borderColor = Color.argb(170, 130, 210, 255),
@@ -26,7 +26,7 @@ enum class GlassTheme(
     ),
     PURPLE(
         id = "purple",
-        displayName = "紫罗兰玻璃",
+        displayName = "紫罗兰强调色",
         bgStartColor = Color.argb(190, 46, 20, 74),
         bgEndColor = Color.argb(170, 92, 42, 138),
         borderColor = Color.argb(175, 200, 140, 255),
@@ -36,7 +36,7 @@ enum class GlassTheme(
     ),
     AURORA(
         id = "aurora",
-        displayName = "动态极光",
+        displayName = "极光动态效果",
         bgStartColor = Color.argb(195, 12, 58, 72),
         bgEndColor = Color.argb(185, 62, 32, 98),
         borderColor = Color.argb(180, 110, 245, 220),
@@ -47,7 +47,7 @@ enum class GlassTheme(
     ),
     DARK(
         id = "dark",
-        displayName = "深邃夜幕",
+        displayName = "深色模式",
         bgStartColor = Color.argb(220, 14, 16, 20),
         bgEndColor = Color.argb(215, 28, 30, 36),
         borderColor = Color.argb(110, 140, 150, 165),
