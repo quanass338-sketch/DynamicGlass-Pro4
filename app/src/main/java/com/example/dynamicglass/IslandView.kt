@@ -2422,7 +2422,8 @@ class IslandView(context: Context) : View(context) {
             val fallback = PendingIntentDispatch.createActivityPendingIntent(
                 context,
                 launchIntent,
-                notice.key.hashCode()
+                notice.key.hashCode(),
+                notice.key
             )
             PendingIntentDispatch.send(context, fallback)
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)

@@ -18,13 +18,19 @@ internal object PendingIntentDispatch {
     fun createActivityPendingIntent(
         context: Context,
         intent: Intent,
-        requestCode: Int
-    ): PendingIntent = PendingIntent.getActivity(
+        requestCode: Int,
+        identity: String
+    ): PendingIntent {
+        // Request codes are 32-bit hashes and can collide. Intent identifiers
+        // participate in PendingIntent identity, preserving the full notification key.
+        intent.setIdentifier("dynamicglass.notification:$identity")
+        return PendingIntent.getActivity(
         context,
         requestCode,
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
+    }
 
     fun send(
         context: Context,
