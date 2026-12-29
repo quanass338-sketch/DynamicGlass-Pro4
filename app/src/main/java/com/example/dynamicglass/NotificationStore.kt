@@ -218,10 +218,11 @@ object NotificationStore {
 
     fun clearAll() {
         val changed = synchronized(lock) {
-            val hadState = items.isNotEmpty() || recentlyDismissed != null
+            val hadState = items.isNotEmpty() || recentlyDismissed != null || selectionBeforeOtp != null
 
             items.clear()
             recentlyDismissed = null
+            selectionBeforeOtp = null
             currentIndex = 0
 
             hadState

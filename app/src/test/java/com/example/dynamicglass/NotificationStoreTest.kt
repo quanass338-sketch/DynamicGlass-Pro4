@@ -189,6 +189,28 @@ class NotificationStoreTest {
 
 
     @Test
+    fun clearAll_resetsOtpSelectionAcrossListenerLifecycle() {
+        NotificationStore.replaceAll(
+            listOf(notice("old-newest", timestamp = 300L), notice("old-selected", timestamp = 200L))
+        )
+        NotificationStore.next()
+        NotificationStore.addOrUpdate(otpNotice("old-otp", 400L))
+        assertEquals("old-otp", NotificationStore.getCurrent()?.key)
+
+        NotificationStore.clearAll()
+
+        NotificationStore.addOrUpdate(notice("fresh-newest", timestamp = 600L))
+        NotificationStore.addOrUpdate(notice("fresh-selected", timestamp = 500L))
+        NotificationStore.next()
+        assertEquals("fresh-selected", NotificationStore.getCurrent()?.key)
+        NotificationStore.addOrUpdate(otpNotice("fresh-otp", 700L))
+
+        NotificationStore.removeByKey("fresh-otp")
+
+        assertEquals("fresh-selected", NotificationStore.getCurrent()?.key)
+    }
+
+    @Test
     fun removeByKey_preservesSelectionWhenAnotherNoticeIsRemoved() {
         NotificationStore.replaceAll(
             listOf(
