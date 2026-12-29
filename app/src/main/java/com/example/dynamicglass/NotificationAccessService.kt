@@ -52,6 +52,7 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            notificationKeyEventGate.clear()
             MediaBridge.attach(null)
         }
         super.onListenerDisconnected()
@@ -133,6 +134,7 @@ class NotificationAccessService : NotificationListenerService() {
             listenerConnected = false
             NotificationStore.isPermissionGranted = false
             NotificationStore.clearAll()
+            notificationKeyEventGate.clear()
             MediaBridge.attach(null)
         }
         super.onDestroy()
