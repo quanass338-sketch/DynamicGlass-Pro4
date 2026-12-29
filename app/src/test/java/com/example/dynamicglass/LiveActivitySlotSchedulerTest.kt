@@ -77,7 +77,7 @@ class LiveActivitySlotSchedulerTest {
     @Test
     fun primaryProviderUpdatesDoNotChangeSecondaryAnimationIdentity() {
         val primaryBefore = snapshot("provider.one")
-        val primaryAfter = primaryBefore.copy(updatedAt = 2L, foreground = true)
+        val primaryAfter = primaryBefore.copy(updatedAt = 2L, isForegroundContext = true)
         val secondary = snapshot("provider.two")
         val beforeSlots = LiveActivitySlotScheduler.resolve(listOf(primaryBefore, secondary))
         val afterSlots = LiveActivitySlotScheduler.resolve(listOf(primaryAfter, secondary))
