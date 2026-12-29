@@ -279,14 +279,16 @@ class IslandView(context: Context) : View(context) {
     }
 
     private fun hasAnimatedLiveActivity(): Boolean {
-        // Only animate the activity currently rendered as the primary island.
-        // A delivery notification must not keep redrawing behind a media panel
-        // or an active call.
+        // Only animate an active, stage-aware activity currently rendered as
+        // the primary panel. Completed/unknown states remain static to save power.
         if (IslandActivityScheduler.primaryActivity() != IslandActivityScheduler.Activity.LIVE_ACTIVITY) {
             return false
         }
-        val category = LiveActivityStore.snapshot()?.category.orEmpty()
-        return category.contains("导航") || category.contains("外卖") || category.contains("打车")
+        val activity = LiveActivityStore.snapshot() ?: return false
+        val stage = LiveActivityStagePolicy.classify(
+            activity.category, activity.headline, activity.detail, activity.status
+        )
+        return LiveActivityStagePolicy.shouldAnimate(stage)
     }
 
     private val animRunnable = object : Runnable {
@@ -1065,6 +1067,64 @@ class IslandView(context: Context) : View(context) {
     }
 
 
+    private fun drawLiveActivityStageAccent(
+        canvas: Canvas,
+        stage: LiveActivityStage,
+        centerX: Float,
+        centerY: Float
+    ) {
+        val bounds = RectF(
+            centerX - dp(19f), centerY - dp(19f),
+            centerX + dp(19f), centerY + dp(19f)
+        )
+        accentPaint.color = Color.WHITE
+        accentPaint.style = Paint.Style.STROKE
+        accentPaint.strokeWidth = dp(1.5f)
+        when (stage) {
+            LiveActivityStage.NAVIGATION_TURN -> {
+                accentPaint.alpha = 210
+                canvas.drawArc(bounds, -110f + phase * 28f, 105f, false, accentPaint)
+            }
+            LiveActivityStage.NAVIGATING -> {
+                accentPaint.alpha = 145
+                canvas.drawArc(bounds, -90f, 245f, false, accentPaint)
+            }
+            LiveActivityStage.DELIVERY_PREPARING,
+            LiveActivityStage.RIDE_WAITING -> {
+                val pulse = 0.5f + 0.5f * sin(phase.toDouble()).toFloat()
+                accentPaint.alpha = (75f + pulse * 100f).toInt()
+                canvas.drawCircle(centerX, centerY, dp(17f + pulse * 1.5f), accentPaint)
+            }
+            LiveActivityStage.DELIVERY_PICKUP,
+            LiveActivityStage.DELIVERY_IN_TRANSIT,
+            LiveActivityStage.RIDE_ASSIGNED,
+            LiveActivityStage.RIDE_IN_TRIP -> {
+                accentPaint.alpha = 190
+                canvas.drawArc(bounds, phase * 34f, 135f, false, accentPaint)
+                accentPaint.style = Paint.Style.FILL
+                val angle = Math.toRadians((phase * 34f - 90f).toDouble())
+                val dotX = centerX + dp(19f) * kotlin.math.cos(angle).toFloat()
+                val dotY = centerY + dp(19f) * kotlin.math.sin(angle).toFloat()
+                canvas.drawCircle(dotX, dotY, dp(2f), accentPaint)
+            }
+            LiveActivityStage.RIDE_DRIVER_ARRIVED -> {
+                val pulse = 0.5f + 0.5f * sin(phase.toDouble()).toFloat()
+                accentPaint.alpha = 180
+                canvas.drawCircle(centerX, centerY, dp(16f + pulse), accentPaint)
+                canvas.drawCircle(centerX, centerY, dp(19f), accentPaint)
+            }
+            LiveActivityStage.DELIVERY_COMPLETED,
+            LiveActivityStage.RIDE_COMPLETED,
+            LiveActivityStage.NAVIGATION_ARRIVED -> {
+                accentPaint.alpha = 220
+                canvas.drawCircle(centerX, centerY, dp(18f), accentPaint)
+            }
+            LiveActivityStage.UNKNOWN -> Unit
+        }
+        accentPaint.style = Paint.Style.FILL
+        accentPaint.alpha = 255
+    }
+
     private fun drawActivityGlyph(
         canvas: Canvas,
         drawable: android.graphics.drawable.Drawable?,
@@ -1271,8 +1331,11 @@ class IslandView(context: Context) : View(context) {
         )
         canvas.translate(liveActivityTransitionOffset, 0f)
 
-        // Category-specific motion is driven by the same local activity phase;
-        // no network request or fabricated status transition is involved.
+        // Stage classification uses only the activity text already observed locally.
+        // Unknown and completed states intentionally stay visually quiet.
+        val stage = LiveActivityStagePolicy.classify(
+            activity.category, activity.headline, activity.detail, activity.status
+        )
         val centerX = dp(31f)
         val centerY = dp(43f)
         when {
@@ -1327,6 +1390,7 @@ class IslandView(context: Context) : View(context) {
                 }
             }
         }
+        drawLiveActivityStageAccent(canvas, stage, centerX, centerY)
 
         textPaint.color = Color.rgb(190, 195, 205)
         textPaint.textSize = dp(9f)
