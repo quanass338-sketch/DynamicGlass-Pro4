@@ -198,6 +198,8 @@ class IslandView(context: Context) : View(context) {
     private var outgoingLiveActivityDetail: String? = null
     private var liveActivityContentProgress = 1f
     private var liveActivityContentAnimator: ValueAnimator? = null
+    private var liveActivityStageAnimator: ValueAnimator? = null
+    private var liveActivityStageProgress = 1f
 
     private fun closeGroupPickerWhenNotificationIsNotPrimary() {
         if (groupPickerOpen &&
@@ -389,6 +391,9 @@ class IslandView(context: Context) : View(context) {
         liveActivityPageAnimator = null
         liveActivityContentAnimator?.cancel()
         liveActivityContentAnimator = null
+        liveActivityStageAnimator?.cancel()
+        liveActivityStageAnimator = null
+        liveActivityStageProgress = 1f
         outgoingLiveActivityHeadline = null
         outgoingLiveActivityDetail = null
         liveActivityContentProgress = 1f
@@ -1121,6 +1126,13 @@ class IslandView(context: Context) : View(context) {
             }
             LiveActivityStage.UNKNOWN -> Unit
         }
+        if (liveActivityStageProgress < 1f && stage != LiveActivityStage.UNKNOWN) {
+            accentPaint.style = Paint.Style.STROKE
+            accentPaint.strokeWidth = dp(2f)
+            accentPaint.alpha = (150f * (1f - liveActivityStageProgress)).toInt().coerceIn(0, 150)
+            val radius = dp(20f + 5f * liveActivityStageProgress)
+            canvas.drawCircle(centerX, centerY, radius, accentPaint)
+        }
         accentPaint.style = Paint.Style.FILL
         accentPaint.alpha = 255
     }
@@ -1223,6 +1235,42 @@ class IslandView(context: Context) : View(context) {
         if (current == null) return
         val previous = observedSelectedLiveActivity
         observedSelectedLiveActivity = current
+        val previousStage = previous?.let {
+            LiveActivityStagePolicy.classify(it.category, it.headline, it.detail, it.status)
+        } ?: LiveActivityStage.UNKNOWN
+        val currentStage = LiveActivityStagePolicy.classify(
+            current.category, current.headline, current.detail, current.status
+        )
+        if (LiveActivityStageTransitionPolicy.shouldAnimate(previousStage, currentStage)) {
+            liveActivityStageAnimator?.cancel()
+            liveActivityStageProgress = 0f
+            liveActivityStageAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { animator ->
+                    if (liveActivityStageAnimator === this@apply) {
+                        liveActivityStageProgress = animator.animatedValue as Float
+                        invalidate()
+                    }
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (liveActivityStageAnimator === this@apply) {
+                            liveActivityStageAnimator = null
+                            liveActivityStageProgress = 1f
+                            invalidate()
+                        }
+                    }
+
+                    override fun onAnimationCancel(animation: android.animation.Animator) {
+                        if (liveActivityStageAnimator === this@apply) {
+                            liveActivityStageAnimator = null
+                        }
+                    }
+                })
+                start()
+            }
+        }
         if (!LiveActivityContentTransitionPolicy.shouldAnimate(previous, current)) return
 
         liveActivityContentAnimator?.cancel()

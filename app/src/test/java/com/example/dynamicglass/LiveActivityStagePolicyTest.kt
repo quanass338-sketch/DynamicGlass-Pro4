@@ -48,6 +48,19 @@ class LiveActivityStagePolicyTest {
             LiveActivityStagePolicy.classify("打车 / 导航", "司机正在赶来"))
     }
 
+    @Test fun stageChangesTriggerOneShotTransitionButUnknownDoesNot() {
+        assertTrue(LiveActivityStageTransitionPolicy.shouldAnimate(
+            LiveActivityStage.DELIVERY_PREPARING, LiveActivityStage.DELIVERY_PICKUP))
+        assertTrue(LiveActivityStageTransitionPolicy.shouldAnimate(
+            LiveActivityStage.RIDE_ASSIGNED, LiveActivityStage.RIDE_DRIVER_ARRIVED))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimate(
+            LiveActivityStage.DELIVERY_PICKUP, LiveActivityStage.DELIVERY_PICKUP))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimate(
+            LiveActivityStage.UNKNOWN, LiveActivityStage.RIDE_ASSIGNED))
+        assertFalse(LiveActivityStageTransitionPolicy.shouldAnimate(
+            LiveActivityStage.NAVIGATING, LiveActivityStage.UNKNOWN))
+    }
+
     @Test fun onlyActiveStagesKeepContinuousAnimationRunning() {
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.DELIVERY_IN_TRANSIT))
         assertTrue(LiveActivityStagePolicy.shouldAnimate(LiveActivityStage.RIDE_DRIVER_ARRIVED))

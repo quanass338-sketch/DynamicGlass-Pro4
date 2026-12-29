@@ -20,6 +20,13 @@ enum class LiveActivityStage {
     NAVIGATION_ARRIVED
 }
 
+object LiveActivityStageTransitionPolicy {
+    fun shouldAnimate(previous: LiveActivityStage, current: LiveActivityStage): Boolean =
+        previous != LiveActivityStage.UNKNOWN &&
+            current != LiveActivityStage.UNKNOWN &&
+            previous != current
+}
+
 object LiveActivityStagePolicy {
     fun classify(category: String, headline: String, detail: String = "", status: String = ""): LiveActivityStage {
         val text = "$headline · $detail · $status".lowercase()
