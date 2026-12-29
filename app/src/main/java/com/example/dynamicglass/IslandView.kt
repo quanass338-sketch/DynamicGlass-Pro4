@@ -931,8 +931,10 @@ class IslandView(context: Context) : View(context) {
             duration = 210L
             interpolator = DecelerateInterpolator()
             addUpdateListener { animator ->
-                albumArtTransitionProgress = animator.animatedValue as Float
-                invalidate()
+                if (albumArtTransitionAnimator === this@apply) {
+                    albumArtTransitionProgress = animator.animatedValue as Float
+                    invalidate()
+                }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -949,6 +951,11 @@ class IslandView(context: Context) : View(context) {
                 override fun onAnimationCancel(animation: android.animation.Animator) {
                     if (albumArtTransitionAnimator === this@apply) {
                         albumArtTransitionAnimator = null
+                        previousAlbumArt = null
+                        previousMediaTitle = null
+                        previousMediaArtist = null
+                        albumArtTransitionProgress = 1f
+                        invalidate()
                     }
                 }
             })

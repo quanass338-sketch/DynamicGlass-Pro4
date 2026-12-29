@@ -10,3 +10,8 @@ object MediaArtworkPolicy {
         return null
     }
 }
+
+/** Prevents frames from cancelled artwork crossfades from mutating the new transition. */
+object MediaArtworkTransitionPolicy {
+    fun shouldApplyFrame(isCurrentAnimator: Boolean): Boolean = isCurrentAnimator
+}

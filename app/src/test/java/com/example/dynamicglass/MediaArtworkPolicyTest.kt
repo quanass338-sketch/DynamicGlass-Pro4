@@ -18,6 +18,11 @@ class MediaArtworkPolicyTest {
         ))
     }
 
+    @Test fun onlyCurrentArtworkTransitionMayApplyAnimationFrames() {
+        org.junit.Assert.assertTrue(MediaArtworkTransitionPolicy.shouldApplyFrame(true))
+        org.junit.Assert.assertFalse(MediaArtworkTransitionPolicy.shouldApplyFrame(false))
+    }
+
     @Test fun returnsNullWhenNoArtworkCandidateCanBeRead() {
         assertNull(MediaArtworkPolicy.firstAvailable<String>(
             { null }, { throw IllegalArgumentException("bad metadata") }
