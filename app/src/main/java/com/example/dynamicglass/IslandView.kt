@@ -1157,8 +1157,8 @@ class IslandView(context: Context) : View(context) {
             drawVectorIndicator(canvas, R.drawable.dg_ic_media, centerX, centerY, 16f)
             return
         }
-        // Seven compact spectrum bars: no microphone capture, permissions or network.
-        // The deterministic wave is driven by the existing playback invalidation loop.
+        // Use captured playback FFT when explicitly enabled; otherwise retain the offline wave.
+        // Both modes share the existing playback invalidation loop.
         val wavePhase = android.os.SystemClock.uptimeMillis() / 210.0
         val capturedBars = mediaVisualizer.snapshot()
         val barCount = 7
@@ -1491,9 +1491,8 @@ class IslandView(context: Context) : View(context) {
     }
 
     /**
-     * Multicolor playback spectrum for the expanded player. This is a local,
-     * deterministic visualizer (no microphone capture, audio permission or network).
-     * It shares the existing playback frame loop, so there is no second ticker.
+     * Multicolor playback spectrum. Optional FFT data is used only after explicit
+     * opt-in; otherwise the deterministic offline fallback shares the existing frame loop.
      */
     private fun drawExpandedMediaVisualizer(canvas: Canvas) {
         val barCount = 13
@@ -1506,10 +1505,10 @@ class IslandView(context: Context) : View(context) {
         val paint = accentPaint
         val previousColor = paint.color
         val previousAlpha = paint.alpha
+        val capturedBars = mediaVisualizer.snapshot()
         repeat(barCount) { index ->
             val envelope = kotlin.math.abs(kotlin.math.sin(phase + index * 0.58))
             val overtone = kotlin.math.abs(kotlin.math.sin(phase * 0.63 + index * 1.07))
-            val capturedBars = mediaVisualizer.snapshot()
             val amplitude = capturedBars?.getOrNull(index) ?: if (MediaBridge.isPlaying) {
                 (envelope * 0.7 + overtone * 0.3).toFloat()
             } else 0.12f

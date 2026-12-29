@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
 import android.util.Log
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
 

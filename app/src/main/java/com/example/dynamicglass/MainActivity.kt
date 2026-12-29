@@ -264,14 +264,15 @@ class MainActivity : Activity() {
 
     private fun toggleAudioVisualizer() {
         val currentlyEnabled = prefs.getBoolean(MediaVisualizerController.PREF_ENABLED, false)
-        if (currentlyEnabled) {
+        val permissionGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (currentlyEnabled && permissionGranted) {
             prefs.edit().putBoolean(MediaVisualizerController.PREF_ENABLED, false).apply()
             notifyServiceRefresh()
             Toast.makeText(this, "真实音乐频谱已关闭", Toast.LENGTH_SHORT).show()
             updateStatusViews()
             return
         }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (permissionGranted) {
             prefs.edit().putBoolean(MediaVisualizerController.PREF_ENABLED, true).apply()
             notifyServiceRefresh()
             Toast.makeText(this, "真实音乐频谱已启用", Toast.LENGTH_SHORT).show()

@@ -23,7 +23,7 @@ class MediaFftReducerTest {
     @Test
     fun dominantHighFrequencyBinRaisesUpperBand() {
         val fft = ByteArray(512)
-        val bin = 180
+        val bin = 245
         fft[bin * 2 - 1] = 120
         fft[bin * 2] = 120
         val bars = MediaFftReducer.reduce(fft)
