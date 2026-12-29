@@ -2596,10 +2596,10 @@ class IslandView(context: Context) : View(context) {
             Toast.makeText(context, "原应用提供的回复操作不可变，无法发送内联回复", Toast.LENGTH_SHORT).show()
             return
         }
-        // Keep duplicate result keys intact until validation. Deduplicating here
-        // would make an ambiguous RemoteInput declaration look valid and could
+        // Keep every declared input intact until validation. Filtering blank keys
+        // here would make a malformed RemoteInput declaration look valid and could
         // submit a reply against a contract different from the originating app.
-        val declaredInputs = action.remoteInputs.filter { it.resultKey.isNotBlank() }
+        val declaredInputs = action.remoteInputs
         val inputContract = replyInputContract(declaredInputs)
         if (!NotificationReplyInputPolicy.matches(inputContract, inputContract)) {
             Toast.makeText(context, "此通知的回复字段定义无效，无法安全发送", Toast.LENGTH_LONG).show()

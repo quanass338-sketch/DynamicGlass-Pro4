@@ -306,13 +306,10 @@ class NotificationAccessService : NotificationListenerService() {
             // exposes only data-only inputs (for example image attachments).
             // The current UI supports text/choice inputs, not URI attachments.
             val requiresReply = declaredRemoteInputs.isNotEmpty()
-            // Retain every keyed input in the action contract. Data-only inputs
-            // are not sendable by this text UI, but dropping them here would make
-            // a mixed text+attachment action look like a complete text-only reply.
-            // Preserve duplicate keys so the reply UI can reject an ambiguous
-            // RemoteInput contract instead of silently changing the app's declaration.
+            // Preserve every declared input, including blank and duplicate keys.
+            // The reply contract validator must see the original declaration and
+            // reject malformed keys instead of silently sanitizing the contract.
             val remoteInputs = declaredRemoteInputs
-                .filter { it.resultKey.isNotBlank() }
             NoticeAction(
                 label = if (requiresReply) "回复" else label.take(12),
                 pendingIntent = pendingIntent,
