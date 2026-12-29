@@ -62,9 +62,11 @@ class NotificationReplyInputPolicyTest {
     }
 
     @Test
-    fun rejectsEmptyBlankOrDuplicateCapturedKeys() {
+    fun rejectsEmptyBlankOrDuplicateKeysOnEitherSide() {
         assertFalse(NotificationReplyInputPolicy.matches(emptyList(), emptyList()))
         assertFalse(NotificationReplyInputPolicy.matches(listOf(input(key = " ")), listOf(input(key = " "))))
         assertFalse(NotificationReplyInputPolicy.matches(listOf(input(), input()), listOf(input())))
+        assertFalse(NotificationReplyInputPolicy.matches(listOf(input()), listOf(input(), input())))
+        assertFalse(NotificationReplyInputPolicy.matches(listOf(input()), listOf(input(key = ""))))
     }
 }
