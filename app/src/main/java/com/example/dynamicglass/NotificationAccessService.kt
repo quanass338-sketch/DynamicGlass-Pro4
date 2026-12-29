@@ -358,14 +358,16 @@ class NotificationAccessService : NotificationListenerService() {
             // Android O+ channel importance is the user's effective notification
             // priority. Fall back to the legacy per-notification value when the
             // channel is unavailable or this device is running an older API.
-            priority = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
-                    ?.getNotificationChannel(notification.channelId)
-                    ?.importance
-                    ?: notification.priority
-            } else {
-                notification.priority
-            }
+            priority = NotificationPriorityPolicy.fromChannelImportance(
+                channelImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                        ?.getNotificationChannel(notification.channelId)
+                        ?.importance
+                } else {
+                    null
+                },
+                legacyPriority = notification.priority
+            )
         )
     }
 
