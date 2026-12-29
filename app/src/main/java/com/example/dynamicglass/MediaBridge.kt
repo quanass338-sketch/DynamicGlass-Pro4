@@ -193,10 +193,13 @@ object MediaBridge {
         artist = rawArtist
         mediaId = nextMediaId
         durationMs = nextDuration
-        val rawArt = try {
-            metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        } catch (_: Exception) { null }
+        // Players expose artwork under different metadata keys. Read each
+        // independently so a malformed/unsupported key cannot block fallbacks.
+        val rawArt = MediaArtworkPolicy.firstAvailable(
+            { metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) },
+            { metadata.getBitmap(MediaMetadata.METADATA_KEY_ART) },
+            { metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) }
+        )
         albumArt = getOrScaleBitmap(rawArt, "$mediaId|$title|$artist|$durationMs")
     }
 
